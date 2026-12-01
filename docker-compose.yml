@@ -1,0 +1,29 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - foodshield-mongo:/data/db
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    environment:
+      NODE_ENV: production
+      PORT: 4100
+      MONGODB_URI: mongodb://mongo:27017/foodshield
+      CLIENT_ORIGIN: http://localhost:8080
+    ports:
+      - "4100:4100"
+    depends_on:
+      - mongo
+  client:
+    build:
+      context: .
+      dockerfile: Dockerfile.client
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+volumes:
+  foodshield-mongo:
