@@ -6,4 +6,4 @@ const organizationSchema = new Schema({
   status: { type: String, enum: ["active", "suspended"], default: "active" }
 }, { timestamps: true });
 organizationSchema.index({ slug: 1 }, { unique: true });
-export const Organization = models.Organization || model("Organization", organizationSchema);
+export const Organization = (models.Organization || model("Organization", organizationSchema)) as Model<any>;
