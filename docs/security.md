@@ -17,5 +17,13 @@
 - Member administration is limited to owner/admin; the owner cannot be reassigned or modified by the role endpoint.
 - Audit event fields are immutable at the Mongoose schema layer; no mutation API is exposed.
 
+## M3/M4 food-safety controls
+- All corrective-action, nonconformance, recall, lot, evidence and genealogy reads/writes derive organization scope from the authenticated session.
+- Corrective action owners must be active members of the same organization; resolution requires quality-leadership verification.
+- Recall impact is a timestamped genealogy snapshot. Approval is required before activation; activation changes only scoped tenant lots and appends lot/recall events.
+- Recall evidence packs are generated from organization-scoped records. Evidence references are opaque `vault://`, `s3://` or `gs://` references; the application does not accept raw file uploads.
+- Risk scores are deterministic operational prioritization aids, not regulatory risk assessments.
+- No external recall notifications, regulator submissions, laboratory integrations or sensor ingestion are performed.
+
 ## Production requirements still outstanding
 Use a unique high-entropy JWT_SECRET, TLS, rate limiting, structured redacted logs, request correlation, secret rotation, backup/restore validation, MFA, refresh-token rotation, password recovery, security tests and incident response before production. Multi-organization membership/invitations, food-safety domain workflows and external integrations are not part of M2.

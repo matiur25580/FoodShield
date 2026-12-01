@@ -5,6 +5,7 @@ import mongoose,{Schema} from "mongoose";
 import {z} from "zod";
 import {env} from "../config/env.js";
 import { canTransitionLot, evaluateControlPoint, evaluateInspection, wouldCreateLotCycle } from "../food-safety.js";
+import { canTransitionRecall, resolveRecallScope, scoreNonconformanceRisk } from "../recall.js";
 
 const scrypt=promisify(scryptCallback);
 const roles=["owner","admin","quality_manager","facility_manager","auditor","viewer"] as const;
@@ -167,3 +168,131 @@ router.get("/lots/:id/temperature-readings",asyncRoute(async(req,res)=>{const lo
 router.post("/lots/:id/lab-results",permit("owner","admin","quality_manager"),asyncRoute(async(req,res)=>{const parsed=z.object({labName:z.string().trim().min(2).max(160),sampleReference:z.string().trim().min(3).max(100),analyte:z.string().trim().min(2).max(120),measuredValue:z.number(),unit:z.string().trim().min(1).max(24),specMin:z.number().optional(),specMax:z.number().optional(),sampledAt:z.coerce.date(),reportedAt:z.coerce.date(),reportReference:evidenceRef}).safeParse(req.body);if(!parsed.success||(parsed.data.specMin!==undefined&&parsed.data.specMax!==undefined&&parsed.data.specMin>parsed.data.specMax)||parsed.data.reportedAt<parsed.data.sampledAt)return fail(res,400,"VALIDATION_ERROR","Laboratory result values, specifications or dates are invalid");const lot=await Lot.findOne({_id:req.params.id,organizationId:req.session!.organizationId});if(!lot)return fail(res,404,"LOT_NOT_FOUND","Lot not found");if(parsed.data.specMin===undefined&&parsed.data.specMax===undefined)return fail(res,400,"SPECIFICATION_REQUIRED","At least one laboratory specification limit is required");const outcome=(parsed.data.specMin!==undefined&&parsed.data.measuredValue<parsed.data.specMin)||(parsed.data.specMax!==undefined&&parsed.data.measuredValue>parsed.data.specMax)?"fail":"pass";const result=await LabResult.create({...parsed.data,organizationId:req.session!.organizationId,facilityId:lot.facilityId,lotId:lot._id,outcome,recordedBy:req.session!.userId});if(outcome==="fail"){const nc=await Nonconformance.create({organizationId:req.session!.organizationId,facilityId:lot.facilityId,lotId:lot._id,labResultId:result._id,title:parsed.data.analyte,severity:"critical",description:"Laboratory result is outside the submitted specification range",createdBy:req.session!.userId});if(["released","quarantined"].includes(lot.status)){lot.status="on_hold";await lot.save();await LotEvent.create({organizationId:req.session!.organizationId,lotId:lot._id,eventType:"quarantined",facilityId:lot.facilityId,quantity:lot.quantity,notes:"Automatic hold from failed laboratory result",occurredAt:new Date(),actorId:req.session!.userId});}await recordAudit(req,"laboratory.result_failed","lab_result",result._id,{nonconformanceId:nc._id,analyte:result.analyte});}else await recordAudit(req,"laboratory.result_passed","lab_result",result._id,{analyte:result.analyte});res.status(201).json({data:result});}));
 router.get("/lots/:id/lab-results",asyncRoute(async(req,res)=>{const lot=await Lot.findOne({_id:req.params.id,organizationId:req.session!.organizationId});if(!lot)return fail(res,404,"LOT_NOT_FOUND","Lot not found");const data=await LabResult.find({organizationId:req.session!.organizationId,lotId:lot._id}).sort({reportedAt:-1}).limit(200);res.json({data});}));
 router.get("/food-safety/metrics",asyncRoute(async(req,res)=>{const org=req.session!.organizationId;const [products,lots,quarantined,onHold,recalled,plans,inspections,failedTemperature,failedLab,openNonconformances]=await Promise.all([Product.countDocuments({organizationId:org,status:"active"}),Lot.countDocuments({organizationId:org}),Lot.countDocuments({organizationId:org,status:"quarantined"}),Lot.countDocuments({organizationId:org,status:"on_hold"}),Lot.countDocuments({organizationId:org,status:"recalled"}),HaccpPlan.countDocuments({organizationId:org,status:"active"}),HaccpInspection.countDocuments({organizationId:org,status:"completed"}),TemperatureReading.countDocuments({organizationId:org,result:"non_compliant"}),LabResult.countDocuments({organizationId:org,outcome:"fail"}),Nonconformance.countDocuments({organizationId:org,status:{$in:["open","contained"]}})]);res.json({data:{products,lots,quarantined,onHold,recalled,activeHaccpPlans:plans,completedInspections:inspections,failedTemperatureReadings:failedTemperature,failedLabResults:failedLab,openNonconformances}});}));
+
+
+const CorrectiveAction=model("FoodShieldCorrectiveAction",new Schema({organizationId:{type:Schema.Types.ObjectId,required:true,index:true,immutable:true},nonconformanceId:{type:Schema.Types.ObjectId,required:true,index:true},title:{type:String,required:true,trim:true},rootCause:{type:String,required:true,trim:true},actionPlan:{type:String,required:true,trim:true},ownerId:{type:Schema.Types.ObjectId,required:true},dueAt:{type:Date,required:true},status:{type:String,enum:["planned","in_progress","pending_verification","verified","rejected"],default:"planned"},verificationNotes:{type:String,default:""},evidenceReference:{type:String},verifiedBy:{type:Schema.Types.ObjectId},verifiedAt:{type:Date},createdBy:{type:Schema.Types.ObjectId,required:true,immutable:true}},{timestamps:true}).index({organizationId:1,status:1,dueAt:1}));
+const RecallCase=model("FoodShieldRecallCase",new Schema({organizationId:{type:Schema.Types.ObjectId,required:true,index:true,immutable:true},code:{type:String,required:true,uppercase:true},title:{type:String,required:true,trim:true},reason:{type:String,required:true,trim:true},severity:{type:String,enum:["low","high","critical"],required:true},initiatingLotId:{type:Schema.Types.ObjectId,required:true},scopeLotIds:[{type:Schema.Types.ObjectId}],affectedQuantity:{type:Number,required:true,min:0},status:{type:String,enum:["draft","assessing","approved","active","closed","withdrawn"],default:"draft"},scopeCalculatedAt:{type:Date,required:true},decisionNotes:{type:String,default:""},approvedBy:{type:Schema.Types.ObjectId},approvedAt:{type:Date},activatedAt:{type:Date},closedAt:{type:Date},createdBy:{type:Schema.Types.ObjectId,required:true,immutable:true}},{timestamps:true}).index({organizationId:1,code:1},{unique:true}).index({organizationId:1,status:1,createdAt:-1}));
+const RecallEvent=model("FoodShieldRecallEvent",new Schema({organizationId:{type:Schema.Types.ObjectId,required:true,index:true,immutable:true},recallId:{type:Schema.Types.ObjectId,required:true,immutable:true},action:{type:String,required:true,immutable:true},fromStatus:{type:String,immutable:true},toStatus:{type:String,required:true,immutable:true},actorId:{type:Schema.Types.ObjectId,required:true,immutable:true},notes:{type:String,default:"",immutable:true},at:{type:Date,default:Date.now,immutable:true}},{versionKey:false,strict:true}));
+
+const actionTransitions:Record<string,string[]>={planned:["in_progress"],in_progress:["pending_verification"],pending_verification:["verified","rejected"],rejected:["in_progress"],verified:[]};
+router.get("/quality/risk-register",asyncRoute(async(req,res)=>{
+ const organizationId=req.session!.organizationId;
+ const records=await Nonconformance.find({organizationId,status:{$in:["open","contained"]}}).sort({createdAt:-1}).limit(300).populate("facilityId","code name").populate("lotId","lotCode status").lean();
+ const actions=await CorrectiveAction.find({organizationId}).sort({createdAt:-1}).limit(500).lean();
+ const data=records.map((record:any)=>{const action=actions.find((item:any)=>String(item.nonconformanceId)===String(record._id));const risk=scoreNonconformanceRisk({severity:record.severity,status:record.status,dueAt:action?.dueAt});return {...record,riskScore:risk.score,riskBand:risk.band,correctiveAction:action??null};});
+ res.json({data});
+}));
+router.get("/corrective-actions",asyncRoute(async(req,res)=>{
+ const filter:Record<string,unknown>={organizationId:req.session!.organizationId};
+ if(typeof req.query.status==="string"&&["planned","in_progress","pending_verification","verified","rejected"].includes(req.query.status))filter.status=req.query.status;
+ const data=await CorrectiveAction.find(filter).sort({dueAt:1}).limit(300).populate("nonconformanceId","title severity status").populate("ownerId","name email");
+ res.json({data});
+}));
+router.post("/nonconformances/:id/corrective-actions",permit("owner","admin","quality_manager","facility_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({title:z.string().trim().min(4).max(160),rootCause:z.string().trim().min(10).max(2000),actionPlan:z.string().trim().min(10).max(3000),ownerId:z.string().regex(/^[a-f\\d]{24}$/i),dueAt:z.coerce.date(),evidenceReference:evidenceRef.optional()}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Corrective action details or evidence reference are invalid");
+ const issue=await Nonconformance.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!issue)return fail(res,404,"NONCONFORMANCE_NOT_FOUND","Nonconformance not found");
+ const owner=await User.findOne({_id:parsed.data.ownerId,organizationId:req.session!.organizationId,active:true});
+ if(!owner)return fail(res,404,"ACTIVE_ORGANIZATION_MEMBER_NOT_FOUND","Corrective action owner must be an active member of this organization");
+ const existing=await CorrectiveAction.findOne({organizationId:req.session!.organizationId,nonconformanceId:issue._id,status:{$in:["planned","in_progress","pending_verification"]}});
+ if(existing)return fail(res,409,"ACTIVE_CORRECTIVE_ACTION_EXISTS","This nonconformance already has an active corrective action");
+ const action=await CorrectiveAction.create({...parsed.data,organizationId:req.session!.organizationId,nonconformanceId:issue._id,createdBy:req.session!.userId});
+ await recordAudit(req,"corrective_action.created","corrective_action",action._id,{nonconformanceId:issue._id,ownerId:owner._id,dueAt:action.dueAt});
+ res.status(201).json({data:action});
+}));
+router.patch("/corrective-actions/:id",permit("owner","admin","quality_manager","facility_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({status:z.enum(["in_progress","pending_verification","verified","rejected"]),verificationNotes:z.string().trim().max(2000).optional(),evidenceReference:evidenceRef.optional()}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Corrective action update is invalid");
+ const action=await CorrectiveAction.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!action)return fail(res,404,"CORRECTIVE_ACTION_NOT_FOUND","Corrective action not found");
+ const next=parsed.data.status;
+ if(!(actionTransitions[action.status]??[]).includes(next))return fail(res,409,"INVALID_ACTION_TRANSITION","Corrective action transition is not permitted");
+ if(next==="verified"&&!["owner","admin","quality_manager"].includes(req.session!.role))return fail(res,403,"VERIFICATION_ROLE_REQUIRED","Only quality leadership can verify corrective action effectiveness");
+ if(next==="pending_verification"&&(!parsed.data.evidenceReference&&!action.evidenceReference))return fail(res,400,"EVIDENCE_REQUIRED","Evidence reference is required before verification");
+ action.status=next;
+ if(parsed.data.verificationNotes!==undefined)action.verificationNotes=parsed.data.verificationNotes;
+ if(parsed.data.evidenceReference)action.evidenceReference=parsed.data.evidenceReference;
+ if(next==="verified"){action.verifiedBy=new mongoose.Types.ObjectId(req.session!.userId);action.verifiedAt=new Date();}
+ await action.save();
+ await recordAudit(req,"corrective_action.status_changed","corrective_action",action._id,{status:next});
+ res.json({data:action});
+}));
+router.patch("/nonconformances/:id/status",permit("owner","admin","quality_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({status:z.enum(["contained","resolved"]),notes:z.string().trim().min(5).max(1000)}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Nonconformance status update is invalid");
+ const issue=await Nonconformance.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!issue)return fail(res,404,"NONCONFORMANCE_NOT_FOUND","Nonconformance not found");
+ const allowed=issue.status==="open"&&parsed.data.status==="contained"||issue.status==="contained"&&parsed.data.status==="resolved";
+ if(!allowed)return fail(res,409,"INVALID_NONCONFORMANCE_TRANSITION","Nonconformance must move from open to contained to resolved");
+ if(parsed.data.status==="resolved"&&!await CorrectiveAction.exists({organizationId:req.session!.organizationId,nonconformanceId:issue._id,status:"verified"}))return fail(res,409,"VERIFICATION_REQUIRED","A verified corrective action is required before resolution");
+ const previous=issue.status;issue.status=parsed.data.status;await issue.save();
+ await recordAudit(req,"nonconformance.status_changed","nonconformance",issue._id,{from:previous,to:issue.status,notes:parsed.data.notes});
+ res.json({data:issue});
+}));
+
+router.get("/recalls",asyncRoute(async(req,res)=>{
+ const filter:Record<string,unknown>={organizationId:req.session!.organizationId};
+ if(typeof req.query.status==="string"&&["draft","assessing","approved","active","closed","withdrawn"].includes(req.query.status))filter.status=req.query.status;
+ const data=await RecallCase.find(filter).sort({createdAt:-1}).limit(200).populate("initiatingLotId","lotCode status").populate("createdBy","name");
+ res.json({data});
+}));
+router.post("/recalls",permit("owner","admin","quality_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({code:z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_-]+$/),title:z.string().trim().min(5).max(180),reason:z.string().trim().min(10).max(2000),severity:z.enum(["low","high","critical"]),initiatingLotId:z.string().regex(/^[a-f\\d]{24}$/i)}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Recall case details are invalid");
+ const duplicateCase=await RecallCase.findOne({organizationId:req.session!.organizationId,code:parsed.data.code.toUpperCase()});
+ if(duplicateCase)return fail(res,409,"RECALL_CODE_EXISTS","Recall case code already exists in this organization");
+ const lot=await Lot.findOne({_id:parsed.data.initiatingLotId,organizationId:req.session!.organizationId});
+ if(!lot)return fail(res,404,"INITIATING_LOT_NOT_FOUND","Initiating lot not found");
+ const links=await LotGenealogy.find({organizationId:req.session!.organizationId}).select("inputLotId outputLotId").lean();
+ const scope=resolveRecallScope(links.map((edge:any)=>({inputLotId:String(edge.inputLotId),outputLotId:String(edge.outputLotId)})),String(lot._id));
+ const lots=await Lot.find({organizationId:req.session!.organizationId,_id:{$in:scope}});
+ const recall=await RecallCase.create({...parsed.data,code:parsed.data.code.toUpperCase(),organizationId:req.session!.organizationId,initiatingLotId:lot._id,scopeLotIds:lots.map(item=>item._id),affectedQuantity:lots.reduce((sum,item)=>sum+item.quantity,0),scopeCalculatedAt:new Date(),createdBy:req.session!.userId});
+ await RecallEvent.create({organizationId:req.session!.organizationId,recallId:recall._id,action:"created",toStatus:"draft",actorId:req.session!.userId,notes:"Initial genealogy impact snapshot created"});
+ await recordAudit(req,"recall.created","recall",recall._id,{code:recall.code,scopeLotCount:lots.length,affectedQuantity:recall.affectedQuantity});
+ res.status(201).json({data:recall,impact:{lotCount:lots.length,affectedQuantity:recall.affectedQuantity,lotIds:scope}});
+}));
+router.get("/recalls/:id/impact",asyncRoute(async(req,res)=>{
+ const recall=await RecallCase.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!recall)return fail(res,404,"RECALL_NOT_FOUND","Recall case not found");
+ const [lots,links]=await Promise.all([Lot.find({organizationId:req.session!.organizationId,_id:{$in:recall.scopeLotIds}}).populate("productId","code name").populate("facilityId","code name"),LotGenealogy.find({organizationId:req.session!.organizationId,$or:[{inputLotId:{$in:recall.scopeLotIds}},{outputLotId:{$in:recall.scopeLotIds}}]})]);
+ res.json({data:{recall,lots,links,scopeLotCount:lots.length,affectedQuantity:recall.affectedQuantity,scopeCalculatedAt:recall.scopeCalculatedAt}});
+}));
+router.patch("/recalls/:id/status",permit("owner","admin","quality_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({status:z.enum(["assessing","approved","active","closed","withdrawn"]),notes:z.string().trim().max(2000).default("")}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Recall lifecycle update is invalid");
+ const recall=await RecallCase.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!recall)return fail(res,404,"RECALL_NOT_FOUND","Recall case not found");
+ if(!canTransitionRecall(recall.status,parsed.data.status))return fail(res,409,"INVALID_RECALL_TRANSITION","Recall must be assessed and approved before activation");
+ if(parsed.data.status==="approved"&&!["owner","admin","quality_manager"].includes(req.session!.role))return fail(res,403,"RECALL_APPROVAL_ROLE_REQUIRED","Recall approval requires quality leadership");
+ if(parsed.data.status==="active"){
+  if(recall.status!=="approved"||!recall.approvedAt)return fail(res,409,"RECALL_APPROVAL_REQUIRED","Recall must be approved before activation");
+  const lots=await Lot.find({organizationId:req.session!.organizationId,_id:{$in:recall.scopeLotIds}});
+  if(lots.length!==recall.scopeLotIds.length)return fail(res,409,"RECALL_SCOPE_CHANGED","One or more affected lots are no longer available in this organization");
+  for(const lot of lots){lot.status="recalled";await lot.save();await LotEvent.create({organizationId:req.session!.organizationId,lotId:lot._id,eventType:"recalled",facilityId:lot.facilityId,quantity:lot.quantity,reference:recall.code,notes:"Recall activated: "+recall.title,occurredAt:new Date(),actorId:req.session!.userId});}
+  recall.activatedAt=new Date();
+ }
+ if(parsed.data.status==="approved"){recall.approvedAt=new Date();recall.approvedBy=new mongoose.Types.ObjectId(req.session!.userId);}
+ if(parsed.data.status==="closed")recall.closedAt=new Date();
+ const previous=recall.status;recall.status=parsed.data.status;recall.decisionNotes=parsed.data.notes;await recall.save();
+ await RecallEvent.create({organizationId:req.session!.organizationId,recallId:recall._id,action:"status_changed",fromStatus:previous,toStatus:recall.status,actorId:req.session!.userId,notes:parsed.data.notes});
+ await recordAudit(req,"recall.status_changed","recall",recall._id,{from:previous,to:recall.status,scopeLotCount:recall.scopeLotIds.length});
+ res.json({data:recall});
+}));
+router.get("/recalls/:id/evidence-pack",asyncRoute(async(req,res)=>{
+ const recall=await RecallCase.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!recall)return fail(res,404,"RECALL_NOT_FOUND","Recall case not found");
+ const scope={organizationId:req.session!.organizationId,_id:{$in:recall.scopeLotIds}};
+ const [lots,events,links,inspections,temperatureReadings,labResults,nonconformances,correctiveActions,recallEvents]=await Promise.all([
+  Lot.find(scope).populate("productId","code name allergens").populate("facilityId","code name"),
+  LotEvent.find({organizationId:req.session!.organizationId,lotId:{$in:recall.scopeLotIds}}).sort({occurredAt:1}),
+  LotGenealogy.find({organizationId:req.session!.organizationId,$or:[{inputLotId:{$in:recall.scopeLotIds}},{outputLotId:{$in:recall.scopeLotIds}}]}),
+  HaccpInspection.find({organizationId:req.session!.organizationId,lotId:{$in:recall.scopeLotIds}}),
+  TemperatureReading.find({organizationId:req.session!.organizationId,lotId:{$in:recall.scopeLotIds}}),
+  LabResult.find({organizationId:req.session!.organizationId,lotId:{$in:recall.scopeLotIds}}),
+  Nonconformance.find({organizationId:req.session!.organizationId,lotId:{$in:recall.scopeLotIds}}),
+  CorrectiveAction.find({organizationId:req.session!.organizationId,nonconformanceId:{$in:await Nonconformance.find({organizationId:req.session!.organizationId,lotId:{$in:recall.scopeLotIds}}).distinct("_id")}}),
+  RecallEvent.find({organizationId:req.session!.organizationId,recallId:recall._id}).sort({at:1})
+ ]);
+ res.json({data:{generatedAt:new Date(),recall,lots,genealogy:links,lotEvents:events,haccpInspections:inspections,temperatureReadings,labResults,nonconformances,correctiveActions,recallEvents,scope:{lotCount:lots.length,affectedQuantity:recall.affectedQuantity}}});
+}));
