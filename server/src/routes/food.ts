@@ -296,3 +296,75 @@ router.get("/recalls/:id/evidence-pack",asyncRoute(async(req,res)=>{
  ]);
  res.json({data:{generatedAt:new Date(),recall,lots,genealogy:links,lotEvents:events,haccpInspections:inspections,temperatureReadings,labResults,nonconformances,correctiveActions,recallEvents,scope:{lotCount:lots.length,affectedQuantity:recall.affectedQuantity}}});
 }));
+
+import { scoreSupplierAssurance, validateAuditChecklist } from "../assurance.js";
+const SupplierAssessment=model("FoodShieldSupplierAssessment",new Schema({organizationId:{type:Schema.Types.ObjectId,required:true,index:true,immutable:true},supplierId:{type:Schema.Types.ObjectId,required:true,index:true,immutable:true},version:{type:Number,required:true,default:1},answers:[{questionKey:{type:String,required:true},weight:{type:Number,required:true},result:{type:String,enum:["pass","partial","fail","not_applicable"],required:true},evidenceReference:{type:String,default:""}}],score:{type:Number,required:true,min:0,max:100},riskBand:{type:String,enum:["low","moderate","high","critical"],required:true},summary:{type:Schema.Types.Mixed,required:true},status:{type:String,enum:["submitted","accepted","conditional","rejected"],default:"submitted"},decisionNotes:{type:String,default:""},reviewedBy:{type:Schema.Types.ObjectId},reviewedAt:{type:Date},createdBy:{type:Schema.Types.ObjectId,required:true,immutable:true}},{timestamps:true}).index({organizationId:1,supplierId:1,createdAt:-1}));
+const InternalAudit=model("FoodShieldInternalAudit",new Schema({organizationId:{type:Schema.Types.ObjectId,required:true,index:true,immutable:true},code:{type:String,required:true,uppercase:true},facilityId:{type:Schema.Types.ObjectId,required:true,index:true},title:{type:String,required:true,trim:true},scope:{type:String,required:true,trim:true},plannedAt:{type:Date,required:true},status:{type:String,enum:["planned","in_progress","completed","cancelled"],default:"planned"},checklist:[{key:{type:String,required:true},title:{type:String,required:true},result:{type:String,enum:["pass","fail","not_checked"],default:"not_checked"},evidenceReference:{type:String,default:""}}],summary:{type:Schema.Types.Mixed},history:[{action:{type:String,required:true},fromStatus:String,toStatus:{type:String,required:true},actorId:{type:Schema.Types.ObjectId,required:true},at:{type:Date,default:Date.now},notes:{type:String,default:""}}],createdBy:{type:Schema.Types.ObjectId,required:true,immutable:true}},{timestamps:true}).index({organizationId:1,code:1},{unique:true}).index({organizationId:1,status:1,plannedAt:1}));
+router.get("/supplier-assessments",asyncRoute(async(req,res)=>{
+ const filter:Record<string,unknown>={organizationId:req.session!.organizationId};
+ if(typeof req.query.supplierId==="string"&&mongoose.isValidObjectId(req.query.supplierId))filter.supplierId=req.query.supplierId;
+ if(typeof req.query.status==="string"&&["submitted","accepted","conditional","rejected"].includes(req.query.status))filter.status=req.query.status;
+ const data=await SupplierAssessment.find(filter).sort({createdAt:-1}).limit(200).populate("supplierId","code name category status").populate("createdBy","name").populate("reviewedBy","name");
+ res.json({data});
+}));
+router.post("/supplier-assessments",permit("owner","admin","quality_manager","facility_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({supplierId:z.string().regex(/^[a-f\\d]{24}$/i),answers:z.array(z.object({questionKey:z.string().trim().min(2).max(80),weight:z.number().min(0.1).max(10),result:z.enum(["pass","partial","fail","not_applicable"]),evidenceReference:evidenceRef.optional().default("")})).min(1).max(50)}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Supplier assurance answers are invalid");
+ const supplier=await Supplier.findOne({_id:parsed.data.supplierId,organizationId:req.session!.organizationId});
+ if(!supplier)return fail(res,404,"SUPPLIER_NOT_FOUND","Supplier not found in this organization");
+ let summary;try{summary=scoreSupplierAssurance(parsed.data.answers);}catch(error){return fail(res,400,"INVALID_ASSESSMENT",error instanceof Error?error.message:"Assessment is invalid");}
+ const assessment=await SupplierAssessment.create({organizationId:req.session!.organizationId,supplierId:supplier._id,answers:parsed.data.answers,score:summary.score,riskBand:summary.band,summary,status:"submitted",createdBy:req.session!.userId});
+ await recordAudit(req,"supplier_assessment.submitted","supplier_assessment",assessment._id,{supplierId:supplier._id,score:summary.score,riskBand:summary.band});
+ res.status(201).json({data:assessment});
+}));
+router.patch("/supplier-assessments/:id/decision",permit("owner","admin","quality_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({decision:z.enum(["accepted","conditional","rejected"]),notes:z.string().trim().min(5).max(2000)}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","A valid assessment decision and review notes are required");
+ const assessment=await SupplierAssessment.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!assessment)return fail(res,404,"ASSESSMENT_NOT_FOUND","Supplier assessment not found");
+ if(assessment.status!=="submitted")return fail(res,409,"ASSESSMENT_ALREADY_REVIEWED","Only submitted assessments can be reviewed");
+ assessment.status=parsed.data.decision;assessment.decisionNotes=parsed.data.notes;assessment.reviewedBy=new mongoose.Types.ObjectId(req.session!.userId);assessment.reviewedAt=new Date();await assessment.save();
+ await recordAudit(req,"supplier_assessment.reviewed","supplier_assessment",assessment._id,{decision:assessment.status,score:assessment.score});
+ res.json({data:assessment});
+}));
+router.get("/internal-audits",asyncRoute(async(req,res)=>{
+ const filter:Record<string,unknown>={organizationId:req.session!.organizationId};
+ if(typeof req.query.status==="string"&&["planned","in_progress","completed","cancelled"].includes(req.query.status))filter.status=req.query.status;
+ const data=await InternalAudit.find(filter).sort({plannedAt:-1}).limit(200).populate("facilityId","code name").populate("createdBy","name");
+ res.json({data});
+}));
+router.post("/internal-audits",permit("owner","admin","quality_manager","facility_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({code:z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_-]+$/),facilityId:z.string().regex(/^[a-f\\d]{24}$/i),title:z.string().trim().min(5).max(160),scope:z.string().trim().min(10).max(2000),plannedAt:z.coerce.date(),checklist:z.array(z.object({key:z.string().trim().min(2).max(80),title:z.string().trim().min(3).max(180)})).min(1).max(40)}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Internal audit details and checklist are invalid");
+ const facility=await Facility.findOne({_id:parsed.data.facilityId,organizationId:req.session!.organizationId,status:"active"});
+ if(!facility)return fail(res,404,"ACTIVE_FACILITY_NOT_FOUND","Audit facility must be active and belong to this organization");
+ const checklist=parsed.data.checklist.map(item=>({...item,result:"not_checked",evidenceReference:""}));
+ const audit=await InternalAudit.create({...parsed.data,code:parsed.data.code.toUpperCase(),organizationId:req.session!.organizationId,checklist,status:"planned",history:[{action:"created",toStatus:"planned",actorId:req.session!.userId,notes:"Internal audit scheduled"}],createdBy:req.session!.userId});
+ await recordAudit(req,"internal_audit.created","internal_audit",audit._id,{code:audit.code,facilityId:facility._id,checklistCount:checklist.length});
+ res.status(201).json({data:audit});
+}));
+router.patch("/internal-audits/:id",permit("owner","admin","quality_manager","facility_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({status:z.enum(["in_progress","completed","cancelled"]).optional(),checklist:z.array(z.object({key:z.string().trim().min(2).max(80),result:z.enum(["pass","fail","not_checked"]),evidenceReference:evidenceRef.optional().default("")})).min(1).max(40).optional(),notes:z.string().trim().max(2000).default("")}).refine(v=>v.status!==undefined||v.checklist!==undefined,{message:"An audit update is required"}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Internal audit update is invalid");
+ const audit=await InternalAudit.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!audit)return fail(res,404,"INTERNAL_AUDIT_NOT_FOUND","Internal audit not found");
+ if(audit.status==="completed"||audit.status==="cancelled")return fail(res,409,"AUDIT_TERMINAL_STATE","Completed or cancelled audits cannot be changed");
+ if(parsed.data.checklist){
+  const existing=new Map(audit.checklist.map((item:any)=>[item.key,item]));
+  if(parsed.data.checklist.length!==audit.checklist.length||parsed.data.checklist.some(item=>!existing.has(item.key)))return fail(res,400,"CHECKLIST_MISMATCH","Audit checklist keys must match the scheduled checklist");
+  audit.checklist=parsed.data.checklist as any;
+ }
+ const next=parsed.data.status??audit.status;
+ if(next==="in_progress"&&audit.status!=="planned")return fail(res,409,"INVALID_AUDIT_TRANSITION","Only planned audits can start");
+ if(next==="completed"){
+  if(audit.status!=="in_progress")return fail(res,409,"AUDIT_NOT_STARTED","An audit must be in progress before completion");
+  let summary;try{summary=validateAuditChecklist(audit.checklist as any);}catch(error){return fail(res,400,"AUDIT_CHECKLIST_INCOMPLETE",error instanceof Error?error.message:"Checklist is incomplete");}
+  audit.summary=summary;
+ }
+ if(next==="cancelled"&&audit.status!=="planned")return fail(res,409,"INVALID_AUDIT_TRANSITION","Only planned audits can be cancelled");
+ const previous=audit.status;audit.status=next;
+ audit.history.push({action:"status_changed",fromStatus:previous,toStatus:next,actorId:new mongoose.Types.ObjectId(req.session!.userId),at:new Date(),notes:parsed.data.notes} as any);
+ await audit.save();
+ await recordAudit(req,"internal_audit.updated","internal_audit",audit._id,{from:previous,to:next,summary:audit.summary});
+ res.json({data:audit});
+}));
