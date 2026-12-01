@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { Organization } from "../models/Organization.js";
 import { User } from "../models/User.js";
+import { authenticate } from "../middleware/auth.js";
 import { hashPassword, verifyPassword } from "../security/password.js";
 import { issueAccessToken } from "../security/token.js";
 
@@ -51,13 +52,10 @@ authRouter.post("/login", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-authRouter.get("/me", async (req, res, next) => {
+authRouter.get("/me", authenticate, async (req, res, next) => {
   try {
-    const { authenticate } = await import("../middleware/auth.js");
-    authenticate(req, res, async () => {
-      const user = await User.findOne({ _id: req.auth?.sub, organizationId: req.auth?.organizationId, status: "active" }).select("name email role organizationId");
-      if (!user) { res.status(401).json({ error: { code: "ACCOUNT_UNAVAILABLE", message: "Account is unavailable" } }); return; }
-      res.json({ data: { id: user.id, name: user.name, email: user.email, role: user.role, organizationId: user.organizationId } });
-    });
+    const user = await User.findOne({ _id: req.auth!.sub, organizationId: req.auth!.organizationId, status: "active" }).select("name email role organizationId");
+    if (!user) { res.status(401).json({ error: { code: "ACCOUNT_UNAVAILABLE", message: "Account is unavailable" } }); return; }
+    res.json({ data: { id: user.id, name: user.name, email: user.email, role: user.role, organizationId: user.organizationId } });
   } catch (error) { next(error); }
 });
