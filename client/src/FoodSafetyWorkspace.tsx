@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 type Product={_id:string;code:string;name:string;category:string;unit:string;allergens:string[];shelfLifeDays:number;status:string};
-type Lot={_id:string;lotCode:string;productId:Product|string;supplierId:{name:string;code:string}|string;facilityId:{name:string;code:string}|string;supplierBatchCode:string;manufacturedAt:string;expiresAt:string;quantity:number;unit:string;status:string};
+type Lot={_id:string;lotCode:string;productId:Product|string;supplierId:{name:string;code:string}|string;facilityId:{_id:string;name:string;code:string}|string;supplierBatchCode:string;manufacturedAt:string;expiresAt:string;quantity:number;unit:string;status:string};
 type Ccp={key:string;name:string;hazard:string;controlType:string;unit:string;minValue?:number;maxValue?:number;critical:boolean;monitoringFrequencyMinutes:number;correctiveAction:string};
 type Plan={_id:string;code:string;name:string;version:number;facilityId:{name:string;code:string}|string;productId:Product|string;ccps:Ccp[];status:string};
 type Inspection={_id:string;facilityId:{name:string;code:string}|string;lotId:Lot|string;planId:Plan|string;planVersion:number;status:string;compliancePercent?:number;failedCount?:number;criticalFailures?:number;scheduledAt?:string};
