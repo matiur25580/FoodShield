@@ -11,4 +11,4 @@ const facilitySchema = new Schema({
 }, { timestamps: true });
 facilitySchema.index({ organizationId: 1, code: 1 }, { unique: true });
 facilitySchema.index({ organizationId: 1, name: 1 });
-export const Facility = models.Facility || model("Facility", facilitySchema);
+export const Facility = (models.Facility || model("Facility", facilitySchema)) as Model<any>;
