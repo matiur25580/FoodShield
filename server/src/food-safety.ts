@@ -4,7 +4,7 @@ export type ControlObservation = { ccpKey: string; value?: number; response?: "c
 export function evaluateControlPoint(point: ControlPoint, observation: ControlObservation) {
   if (observation.response === "not_applicable") return "not_applicable" as const;
   if (point.controlType === "visual") {
-    if (!observation.response || observation.response === "not_applicable") throw new Error("Visual controls require an explicit observation");
+    if (!observation.response) throw new Error("Visual controls require an explicit observation");
     return observation.response;
   }
   if (observation.value === undefined || !Number.isFinite(observation.value)) throw new Error("A numeric measurement is required for this control point");
