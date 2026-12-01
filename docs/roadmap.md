@@ -1,11 +1,15 @@
 # Product roadmap
 
 ## M1 — Enterprise foundation
-- TypeScript MERN monorepo, API conventions, environment validation and database connection.
-- Secure HTTP defaults, CI, Docker development stack, initial quality operations dashboard.
+- TypeScript MERN monorepo, API conventions, environment validation and MongoDB connection.
+- Secure HTTP defaults, CI, Docker development stack and initial dashboard.
 
 ## M2 — Identity and food business registry
-- Organization identity, tenant-scoped facility and supplier master data, RBAC and audit events.
+- Organization registration and sign-in, signed short-lived access tokens and salted password hashing.
+- Tenant-scoped memberships and role-based authorization.
+- Facility and supplier registries with validation, search, pagination and scoped uniqueness.
+- Append-only audit events for registry and membership changes.
+- Authenticated React organization registry console and tenant-boundary tests.
 
 ## M3 — Food safety execution
 - Product and lot traceability, HACCP plans, inspections, temperature monitoring records and laboratory results.
