@@ -59,7 +59,7 @@ export default function App(){
 
  async function createRecord(event:FormEvent<HTMLFormElement>,kind:"suppliers"|"facilities"){
   event.preventDefault();setBusy(true);setError("");setNotice("");
-  const form=event.currentTarget;const body=Object.fromEntries(new FormData(form).entries());
+  const form=event.currentTarget;const body:Record<string,unknown>=Object.fromEntries(new FormData(form).entries());
   if(kind==="suppliers")body.certifications=String(body.certifications??"").split(",").map(v=>v.trim()).filter(Boolean);
   try{await request("/"+kind,{method:"POST",body:JSON.stringify(body)});form.reset();await refresh();setNotice(kind==="suppliers"?"Supplier added successfully.":"Facility added successfully.");}
   catch(e){setError(e instanceof Error?e.message:"Record could not be saved");}finally{setBusy(false);}
