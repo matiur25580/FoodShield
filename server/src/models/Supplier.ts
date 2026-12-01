@@ -14,4 +14,4 @@ const supplierSchema = new Schema({
 }, { timestamps: true });
 supplierSchema.index({ organizationId: 1, supplierCode: 1 }, { unique: true });
 supplierSchema.index({ organizationId: 1, legalName: 1 });
-export const Supplier = models.Supplier || model("Supplier", supplierSchema);
+export const Supplier = (models.Supplier || model("Supplier", supplierSchema)) as Model<any>;
