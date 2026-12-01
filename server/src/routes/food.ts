@@ -61,6 +61,25 @@ router.post("/auth/login",asyncRoute(async(req,res)=>{
 router.use(authenticate);
 router.get("/auth/me",asyncRoute(async(req,res)=>{const org=await Organization.findById(req.session!.organizationId).select("name slug");if(!org)return fail(res,401,"ORGANIZATION_UNAVAILABLE","Organization is unavailable");res.json({user:{id:req.session!.userId,name:req.session!.name,email:req.session!.email,role:req.session!.role},organization:org});}));
 
+const assignableRoles=["admin","quality_manager","facility_manager","auditor","viewer"] as const;
+router.get("/members",permit("owner","admin"),asyncRoute(async(req,res)=>{
+ const data=await User.find({organizationId:req.session!.organizationId}).select("name email role active createdAt").sort({createdAt:1}).limit(200);
+ res.json({data});
+}));
+router.post("/members",permit("owner","admin"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({name:z.string().trim().min(2).max(100),email:z.string().email().max(254),password:z.string().min(10).max(128),role:z.enum(assignableRoles)}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Valid member name, email, password and role are required");
+ try{const member=await User.create({name:parsed.data.name,email:parsed.data.email.toLowerCase(),passwordHash:await hashPassword(parsed.data.password),organizationId:req.session!.organizationId,role:parsed.data.role});await recordAudit(req,"member.created","member",member._id,{email:member.email,role:member.role});res.status(201).json({data:{id:String(member._id),name:member.name,email:member.email,role:member.role,active:member.active}});}
+ catch(error){if(duplicate(error))return fail(res,409,"EMAIL_EXISTS","This email is already registered");throw error;}
+}));
+router.patch("/members/:id/role",permit("owner","admin"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({role:z.enum(assignableRoles)}).safeParse(req.body);if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Member role is invalid");
+ if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Member identifier is invalid");
+ if(req.params.id===req.session!.userId)return fail(res,409,"SELF_ROLE_CHANGE","You cannot change your own role");
+ const member=await User.findOne({_id:req.params.id,organizationId:req.session!.organizationId});if(!member)return fail(res,404,"NOT_FOUND","Member not found");
+ if(member.role==="owner")return fail(res,409,"OWNER_PROTECTED","The organization owner role cannot be changed");
+ const previous=member.role;member.role=parsed.data.role;await member.save();await recordAudit(req,"member.role_changed","member",member._id,{from:previous,to:member.role});res.json({data:{id:String(member._id),name:member.name,email:member.email,role:member.role}});
+}));
 router.get("/suppliers",asyncRoute(async(req,res)=>{
  const parsed=pageQuery.safeParse(req.query);if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Pagination or search parameters are invalid");
  const {page,limit,q,status}=parsed.data;const filter:Record<string,unknown>={organizationId:req.session!.organizationId};
