@@ -10,4 +10,4 @@ const userSchema = new Schema({
   status: { type: String, enum: ["active", "invited", "disabled"], default: "active" }
 }, { timestamps: true });
 userSchema.index({ organizationId: 1, email: 1 }, { unique: true });
-export const User = models.User || model("User", userSchema);
+export const User = (models.User || model("User", userSchema)) as Model<any>;
