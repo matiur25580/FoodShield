@@ -1,4 +1,4 @@
-import { Schema, model, models } from "mongoose";
+import { Schema, model, models, type Model } from "mongoose";
 
 const organizationSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 120 },
