@@ -38,6 +38,11 @@ const recordAudit=async(req:AuthRequest,action:string,resourceType:string,resour
 const pageQuery=z.object({page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25),q:z.string().trim().max(100).optional(),status:z.string().optional()});
 const duplicate=(error:unknown)=>!!error&&typeof error==="object"&&"code"in error&&(error as {code?:number}).code===11000;
 const router=Router();
+const supplierTransitions:Record<string,string[]>={pending:["approved","on_hold","blocked"],approved:["on_hold","blocked"],on_hold:["pending","approved","blocked"],blocked:["pending"]};
+const facilityTransitions:Record<string,string[]>={active:["suspended","closed"],suspended:["active","closed"],closed:[]};
+export const isAllowedSupplierTransition=(from:string,to:string)=>from===to||(supplierTransitions[from]??[]).includes(to);
+export const isAllowedFacilityTransition=(from:string,to:string)=>from===to||(facilityTransitions[from]??[]).includes(to);
+export const isValidBusinessCode=(value:string)=>/^[A-Za-z0-9_-]{2,20}$/.test(value);
 
 router.post("/auth/register",asyncRoute(async(req,res)=>{
  const parsed=z.object({name:z.string().trim().min(2).max(100),email:z.string().email().max(254),password:z.string().min(10).max(128),organizationName:z.string().trim().min(2).max(120)}).safeParse(req.body);
@@ -74,7 +79,7 @@ router.patch("/suppliers/:id/status",permit("owner","admin","quality_manager"),a
  const parsed=z.object({status:z.enum(["pending","approved","on_hold","blocked"])}).safeParse(req.body);if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Supplier status is invalid");
  if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Supplier identifier is invalid");
  const supplier=await Supplier.findOne({_id:req.params.id,organizationId:req.session!.organizationId});if(!supplier)return fail(res,404,"NOT_FOUND","Supplier not found");
- const previous=supplier.status;supplier.status=parsed.data.status;await supplier.save();await recordAudit(req,"supplier.status_changed","supplier",supplier._id,{from:previous,to:supplier.status});res.json({data:supplier});
+ const previous=supplier.status;if(!isAllowedSupplierTransition(previous,parsed.data.status))return fail(res,409,"INVALID_STATUS_TRANSITION","Supplier status transition is not permitted");supplier.status=parsed.data.status;await supplier.save();await recordAudit(req,"supplier.status_changed","supplier",supplier._id,{from:previous,to:supplier.status});res.json({data:supplier});
 }));
 
 router.get("/facilities",asyncRoute(async(req,res)=>{
@@ -95,7 +100,7 @@ router.patch("/facilities/:id/status",permit("owner","admin","quality_manager"),
  const parsed=z.object({status:z.enum(["active","suspended","closed"])}).safeParse(req.body);if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Facility status is invalid");
  if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Facility identifier is invalid");
  const facility=await Facility.findOne({_id:req.params.id,organizationId:req.session!.organizationId});if(!facility)return fail(res,404,"NOT_FOUND","Facility not found");
- const previous=facility.status;facility.status=parsed.data.status;await facility.save();await recordAudit(req,"facility.status_changed","facility",facility._id,{from:previous,to:facility.status});res.json({data:facility});
+ const previous=facility.status;if(!isAllowedFacilityTransition(previous,parsed.data.status))return fail(res,409,"INVALID_STATUS_TRANSITION","Facility status transition is not permitted");facility.status=parsed.data.status;await facility.save();await recordAudit(req,"facility.status_changed","facility",facility._id,{from:previous,to:facility.status});res.json({data:facility});
 }));
 router.get("/dashboard",asyncRoute(async(req,res)=>{
  const organizationId=req.session!.organizationId;
