@@ -1,4 +1,4 @@
-import { Schema, model, models, Types } from "mongoose";
+import { Schema, model, models, Types, type Model } from "mongoose";
 
 export const organizationRoles = ["owner", "admin", "quality_manager", "facility_manager", "auditor", "viewer"] as const;
 const userSchema = new Schema({
