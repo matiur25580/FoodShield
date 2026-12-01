@@ -2,18 +2,26 @@
 
 **Enterprise Food Safety, Quality Assurance & Recall Management Platform**
 
-FoodShield is designed for food manufacturers, processors, distributors, quality teams and food-safety auditors to coordinate supplier assurance, product traceability, quality inspections, HACCP controls and recall response.
+FoodShield supports food manufacturers, processors, distributors and quality teams coordinating supplier assurance, site registries, product traceability, HACCP controls and recall response.
 
-## M1 foundation
-- npm workspaces TypeScript monorepo with React + Vite and Express API.
+## M1 — Enterprise foundation
+- TypeScript npm-workspaces monorepo with React + Vite and Express API.
 - MongoDB/Mongoose lifecycle and Zod-validated environment configuration.
-- Helmet, restricted CORS, bounded JSON parsing, generic centralized API errors and health endpoint.
-- Responsive food safety quality-intelligence dashboard with clearly labelled illustrative sample data.
-- Dockerfiles, Docker Compose, GitHub Actions CI, architecture/security docs and milestone roadmap.
+- Helmet, restricted CORS, bounded JSON parsing, generic API errors and health endpoint.
+- Responsive quality operations dashboard preview.
+- Dockerfiles, Docker Compose, GitHub Actions CI, architecture and security docs.
+
+## M2 — Organization identity & business registry
+- Organization registration/login and 30-minute signed access tokens.
+- Salted scrypt password hashes; owner/admin and quality/facility/auditor/viewer roles.
+- Organization-scoped facility and supplier master data with compound unique indexes.
+- Tenant-bound list/search/pagination and validated create/update endpoints.
+- Organization membership management and append-only audit events.
+- Authenticated registry console for facilities and suppliers.
 
 ## Local development
 Requirements: Node.js 22+, npm and MongoDB 7+.
-1. Copy `.env.example` to `.env`.
+1. Copy `.env.example` to `.env` and set a unique `JWT_SECRET` (at least 32 characters).
 2. Start MongoDB locally or run `docker compose up -d mongo`.
 3. Run `npm install` and `npm run dev`.
 
@@ -22,7 +30,7 @@ Client: http://localhost:5174 · API: http://localhost:4100/api/v1 · Health: ht
 ## Validation
 `npm run typecheck` · `npm test` · `npm run build`
 
-## Scope boundaries
-M1 is a foundation and dashboard preview, not a validated food-safety management system. All lot counts, supplier statuses, temperatures, inspection scores and recall metrics in the UI are illustrative sample data. Authentication, supplier/lot traceability, HACCP workflows, lab results, temperature monitoring, corrective actions and recall execution are planned for later milestones. No deployment or external regulatory integration is included.
+## Security and scope boundaries
+Tenant IDs are derived from verified bearer tokens, not client-supplied organization identifiers. Passwords are salted and hashed. Access tokens remain valid for up to 30 minutes. Refresh-token rotation/revocation, MFA, invitation email, rate limiting, and production secrets management are not included in M2. Use this repository as an engineering foundation, not as a certified food-safety control system; operational regulatory workflows and integrations are planned for later milestones.
 
 See `docs/architecture.md`, `docs/security.md` and `docs/roadmap.md`.
