@@ -1,10 +1,19 @@
 # Security baseline
 
 - Keep secrets in environment variables; never commit production credentials.
-- Configure `CLIENT_ORIGIN` to the exact trusted browser origin.
-- Helmet provides baseline HTTP security headers.
-- CORS is restricted to the configured client origin.
-- JSON request bodies are limited to 1 MB.
-- Database startup fails closed when MongoDB cannot be reached.
-- The current foundation does not yet expose business records or authentication. Tenant isolation, identity, authorization, audit trails and domain validation are required before operational data is introduced.
-- Do not store food-safety evidence as arbitrary public URLs. Future evidence workflows must use a controlled object-storage boundary, authorization checks, content validation and auditable metadata.
+- Production must use a unique random `JWT_SECRET` (minimum 32 characters); the development default is rejected in production.
+- Passwords use per-password random salts with scrypt; raw passwords are never persisted or returned.
+- Access tokens use HMAC-SHA256 signatures, constant-time signature comparison and a 30-minute expiry.
+- Tenant identity is derived exclusively from verified token claims. Organization IDs supplied in request bodies or query strings are ignored.
+- Every facility and supplier read/write query is constrained by the authenticated organization ID.
+- Compound unique indexes scope facility codes and supplier codes per tenant.
+- Role middleware protects write and membership-management operations; viewer and auditor roles are read-only.
+- Registry writes and membership changes create append-only audit events.
+- Helmet, explicit CORS, bounded JSON parsing and generic internal error responses are enabled.
+- The browser keeps access tokens in memory rather than localStorage/sessionStorage.
+- Configure the exact trusted `CLIENT_ORIGIN`; do not use wildcard CORS in production.
+- Evidence uploads are not implemented. Future evidence workflows require private object storage, authorization, content validation and auditable metadata.
+
+## Remaining production hardening
+
+M2 does not implement refresh-token rotation/revocation, MFA, invitation email delivery, rate limiting, CSRF-protected cookie sessions, external secrets management, or a formal security assessment. Access tokens can remain valid until their 30-minute expiry after a role change. Add these controls before production use.
