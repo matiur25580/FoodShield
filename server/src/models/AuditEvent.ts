@@ -10,4 +10,4 @@ const auditEventSchema = new Schema({
   occurredAt: { type: Date, default: Date.now, immutable: true }
 }, { versionKey: false });
 auditEventSchema.index({ organizationId: 1, occurredAt: -1 });
-export const AuditEvent = models.AuditEvent || model("AuditEvent", auditEventSchema);
+export const AuditEvent = (models.AuditEvent || model("AuditEvent", auditEventSchema)) as Model<any>;
