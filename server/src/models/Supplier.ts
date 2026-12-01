@@ -1,4 +1,4 @@
-import { Schema, model, models, Types } from "mongoose";
+import { Schema, model, models, Types, type Model } from "mongoose";
 
 const supplierSchema = new Schema({
   organizationId: { type: Types.ObjectId, ref: "Organization", required: true, index: true },
