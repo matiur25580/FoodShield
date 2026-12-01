@@ -1,5 +1,5 @@
 export type ControlType = "temperature" | "ph" | "time" | "visual";
-export type ControlPoint = { key: string; controlType: ControlType; minValue?: number; maxValue?: number };
+export type ControlPoint = { key: string; controlType: ControlType; minValue?: number; maxValue?: number; critical?: boolean };
 export type ControlObservation = { ccpKey: string; value?: number; response?: "compliant" | "non_compliant" | "not_applicable" };
 export function evaluateControlPoint(point: ControlPoint, observation: ControlObservation) {
   if (observation.response === "not_applicable") return "not_applicable" as const;
@@ -24,7 +24,7 @@ export function evaluateInspection(points: ControlPoint[], observations: Control
   const applicable = answers.filter(answer => answer.result !== "not_applicable");
   if (!applicable.length) throw new Error("At least one control point must be applicable");
   const failed = answers.filter(answer => answer.result === "non_compliant");
-  const criticalKeys = new Set(points.filter(point => (point as ControlPoint & { critical?: boolean }).critical).map(point => point.key));
+  const criticalKeys = new Set(points.filter(point => point.critical).map(point => point.key));
   const criticalFailures = failed.filter(answer => criticalKeys.has(answer.ccpKey)).length;
   return { answers, applicableCount: applicable.length, failedCount: failed.length, criticalFailures, compliancePercent: Math.round(((applicable.length - failed.length) / applicable.length) * 100) };
 }
