@@ -37,7 +37,7 @@ FoodShield is designed for food manufacturers, processors, distributors, quality
 - Activation places all affected lots into recalled status and records lot/recall events.
 - Structured recall evidence pack includes lot genealogy, lot events, HACCP inspections, temperature/lab results, nonconformances, corrective actions and recall history.
 
-## Local development
+### M5 — Supplier assurance intelligence\n- Tenant-scoped, weighted supplier assurance assessments with pass/partial/fail/not-applicable responses.\n- Deterministic 0–100 scoring, explainable counts and low/moderate/high/critical risk bands.\n- Quality-leadership review decisions (accepted/conditional/rejected) with append-only audit events.\n- Assessment history by supplier; evidence references are metadata pointers only.\n\n### M6 — Internal audit and readiness\n- Schedule facility-bound internal audits with unique organization-scoped codes, planned dates and controlled checklists.\n- Track planned/in-progress/completed/cancelled lifecycle and append-only status history.\n- Require every checklist item to be checked and evidence references for failed controls before completion.\n- Completion summaries report passed controls and findings; no regulatory certification is implied.\n\n## Local development
 Requirements: Node.js 22+, npm and MongoDB 7+.
 1. Copy `.env.example` to `.env` and set a unique high-entropy `JWT_SECRET` (at least 32 characters).
 2. Start MongoDB locally or run `docker compose up -d mongo`.
@@ -51,4 +51,4 @@ Client: http://localhost:5174 · API: http://localhost:4100/api/v1 · Health: ht
 ## Scope boundaries
 M1 sample metrics were illustrative, not live food safety evidence. M1 dashboard figures are illustrative. M3/M4 workflows are operational records and deterministic decision support, not live sensor feeds, laboratory integrations, regulatory certification or legal advice. Recall activation records internal lot status and does not send external notices or initiate regulator communications. FoodShield does not replace qualified food-safety oversight. No deployment is included. FoodShield does not replace qualified food-safety oversight.
 
-See `docs/architecture.md`, `docs/security.md`, `docs/m2-identity-registry.md`, `docs/m4-corrective-action-recall.md` and `docs/roadmap.md`.
+See `docs/m5-m6-supplier-assurance-audits.md`, `docs/architecture.md`, `docs/security.md`, `docs/m2-identity-registry.md`, `docs/m4-corrective-action-recall.md` and `docs/roadmap.md`.
