@@ -3,7 +3,7 @@
 ## Delivered
 - Organization registration and sign-in using per-user random salts with scrypt password hashes and expiring HMAC-signed access tokens.
 - Every protected request resolves the active user and role from persisted identity; organization scope is derived from that user, never from request payloads or query parameters.
-- Roles: owner, admin, quality manager, facility manager, auditor and viewer. Registry write endpoints require owner/admin/quality-manager; audit history is restricted to owner/admin/auditor.
+- Roles: owner, admin, quality manager, facility manager, auditor and viewer. Owner/admin can add organization members and assign non-owner roles; self-role changes and owner reassignment are blocked. Registry write endpoints require owner/admin/quality-manager; audit history is restricted to owner/admin/auditor.
 - Tenant-scoped supplier master with unique supplier codes, category, contact details, country, certification references and pending/approved/on-hold/blocked states.
 - Tenant-scoped facility master with unique facility codes, type, address, timezone, licence reference and active/suspended/closed lifecycle.
 - Paginated and searchable supplier/facility lists, status transitions, dashboard counts and append-only audit events.
@@ -11,6 +11,7 @@
 
 ## API outline
 - POST /api/v1/auth/register · POST /api/v1/auth/login · GET /api/v1/auth/me
+- GET/POST /api/v1/members · PATCH /api/v1/members/:id/role
 - GET/POST /api/v1/suppliers · PATCH /api/v1/suppliers/:id/status
 - GET/POST /api/v1/facilities · PATCH /api/v1/facilities/:id/status
 - GET /api/v1/dashboard · GET /api/v1/audit
