@@ -22,6 +22,21 @@ FoodShield is designed for food manufacturers, processors, distributors, quality
 - Guarded supplier/facility status transitions, paginated search, dashboard metrics and append-only audit events.
 - Authenticated frontend workspace for supplier/facility records and audit-aware operational overview.
 
+### M3 — Food safety execution
+- Tenant-scoped product catalogue, batch/lot registration and supplier/facility linkage.
+- Bidirectional lot genealogy with cycle prevention, quantity-balance checks and guarded lot lifecycle.
+- Versioned HACCP plans with critical control points, validated limits and scheduled inspections.
+- Deterministic inspection scoring, temperature monitoring, laboratory result evaluation and nonconformance generation.
+- Secure evidence references only; no unsafe upload mechanism.
+
+### M4 — Corrective action and recall intelligence
+- Risk-ranked nonconformance register with deterministic severity, containment and overdue scoring.
+- Corrective action plans with root-cause analysis, accountable organization member, due dates, evidence references and quality-leadership verification.
+- Guarded nonconformance resolution requiring verified corrective action.
+- Recall case lifecycle with tenant-scoped upstream/downstream genealogy impact snapshots and approval before activation.
+- Activation places all affected lots into recalled status and records lot/recall events.
+- Structured recall evidence pack includes lot genealogy, lot events, HACCP inspections, temperature/lab results, nonconformances, corrective actions and recall history.
+
 ## Local development
 Requirements: Node.js 22+, npm and MongoDB 7+.
 1. Copy `.env.example` to `.env` and set a unique high-entropy `JWT_SECRET` (at least 32 characters).
@@ -34,6 +49,6 @@ Client: http://localhost:5174 · API: http://localhost:4100/api/v1 · Health: ht
 `npm run typecheck` · `npm test` · `npm run build`
 
 ## Scope boundaries
-M1 sample metrics were illustrative, not live food safety evidence. M2 establishes identity and business master data; it does not yet implement product/lot genealogy, HACCP execution, validated temperature monitoring, laboratory integrations, corrective action, recall execution or regulatory certification. No deployment is included. FoodShield does not replace qualified food-safety oversight.
+M1 sample metrics were illustrative, not live food safety evidence. M1 dashboard figures are illustrative. M3/M4 workflows are operational records and deterministic decision support, not live sensor feeds, laboratory integrations, regulatory certification or legal advice. Recall activation records internal lot status and does not send external notices or initiate regulator communications. FoodShield does not replace qualified food-safety oversight. No deployment is included. FoodShield does not replace qualified food-safety oversight.
 
-See `docs/architecture.md`, `docs/security.md`, `docs/m2-identity-registry.md` and `docs/roadmap.md`.
+See `docs/architecture.md`, `docs/security.md`, `docs/m2-identity-registry.md`, `docs/m4-corrective-action-recall.md` and `docs/roadmap.md`.
