@@ -2,30 +2,27 @@
 
 **Enterprise Food Safety, Quality Assurance & Recall Management Platform**
 
-FoodShield coordinates supplier qualification, facility quality controls, HACCP inspections, product and lot traceability, laboratory evidence, temperature monitoring, corrective actions and product recalls.
+FoodShield is designed for food manufacturers, processors, distributors, quality teams and food-safety auditors to coordinate supplier assurance, product traceability, quality inspections, HACCP controls and recall response.
 
 ## M1 foundation
-- React + TypeScript + Vite client
-- Node.js + Express + TypeScript API
-- MongoDB + Mongoose connection boundary and Zod environment validation
-- Helmet, explicit CORS, bounded JSON payloads and centralized API errors
-- Health endpoint, automated tests, GitHub Actions CI and Docker Compose
-- Responsive quality operations dashboard (foundation preview with illustrative metrics)
+- npm workspaces TypeScript monorepo with React + Vite and Express API.
+- MongoDB/Mongoose lifecycle and Zod-validated environment configuration.
+- Helmet, restricted CORS, bounded JSON parsing, generic centralized API errors and health endpoint.
+- Responsive food safety quality-intelligence dashboard with clearly labelled illustrative sample data.
+- Dockerfiles, Docker Compose, GitHub Actions CI, architecture/security docs and milestone roadmap.
 
 ## Local development
-1. Copy `.env.example` to `.env` and configure values.
-2. Start MongoDB locally.
-3. Run `npm install`.
-4. Run `npm run dev`.
+Requirements: Node.js 22+, npm and MongoDB 7+.
+1. Copy `.env.example` to `.env`.
+2. Start MongoDB locally or run `docker compose up -d mongo`.
+3. Run `npm install` and `npm run dev`.
 
-The API listens on port 4100 and Vite on port 5174 by default.
+Client: http://localhost:5174 · API: http://localhost:4100/api/v1 · Health: http://localhost:4100/api/v1/health
 
 ## Validation
-- `npm run typecheck`
-- `npm test`
-- `npm run build`
+`npm run typecheck` · `npm test` · `npm run build`
 
-See [architecture](docs/architecture.md), [security](docs/security.md) and [roadmap](docs/roadmap.md).
+## Scope boundaries
+M1 is a foundation and dashboard preview, not a validated food-safety management system. All lot counts, supplier statuses, temperatures, inspection scores and recall metrics in the UI are illustrative sample data. Authentication, supplier/lot traceability, HACCP workflows, lab results, temperature monitoring, corrective actions and recall execution are planned for later milestones. No deployment or external regulatory integration is included.
 
-## Scope
-This foundation is not a live food-safety control system and does not provide regulatory certification, laboratory integrations, automated temperature ingestion or recall execution. Those capabilities require validated domain workflows and integrations in later milestones.
+See `docs/architecture.md`, `docs/security.md` and `docs/roadmap.md`.
