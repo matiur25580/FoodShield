@@ -76,3 +76,44 @@ See `docs/m5-m6-supplier-assurance-audits.md`, `docs/architecture.md`, `docs/sec
 - Any missing required evidence or failed control blocks eligibility; only owner/admin/quality manager may approve an eligible snapshot.
 - Approval changes only the scoped lot from quarantined/on-hold to released and appends a lot event and audit event. A fresh temperature failure blocks approval.
 - This deterministic operational gate is not a regulatory release certificate, laboratory validation or substitute for qualified food-safety sign-off.
+
+
+---
+
+## Product brief and intended users
+FoodShield supports food manufacturers, processors, distributors, supplier-quality teams, facility managers, HACCP coordinators, quality leadership and food-safety auditors. It organizes supplier assurance, product/lot traceability, preventive controls, sanitation, allergen changeovers, nonconformance, recall investigation and evidence-based release governance.
+
+## Enterprise capability map
+- Tenant-scoped supplier, facility, product and lot registries with genealogy.
+- Versioned HACCP plans, critical-control inspections and deterministic checks.
+- Temperature/laboratory record review and nonconformance/CAPA lifecycle.
+- Supplier assurance assessments, internal audits and sanitation verification.
+- Allergen changeover checks, cold-chain excursion investigations and recall impact snapshots.
+- Evidence-based lot release snapshots with role-gated human approval and audit history.
+
+## Architecture and quality
+React/TypeScript/Vite, Express/TypeScript and MongoDB/Mongoose with Zod validation and tenant-aware authorization. Preserve immutable evidence snapshots, append-only lot events, explicit human review and traceable decision rationale. Run typecheck, tests and build scripts; verify CI independently.
+
+## Food safety and regulatory boundaries
+Records and readings are operator-entered unless a verified sensor/LIMS integration is documented. Deterministic checks are operational decision support, not regulatory certification, laboratory validation or legal advice. Recall activation does not send regulator/customer notices. Lot release requires qualified food-safety oversight. Evidence references are metadata only unless secure file storage is implemented.
+
+## Illustrative dashboard gallery
+These 12 vertically arranged panels are **illustrative mockups** using fictional suppliers, lots and quality values. They are not production captures, live sensor feeds or proof of laboratory integration.
+
+![FoodShield twelve illustrative dashboard screens](docs/assets/dashboard-gallery.svg)
+
+1. **Food safety command overview** — Facility quality status, active cases and review workload.
+2. **Supplier assurance register** — Supplier certifications, risk assessments and decisions.
+3. **Facility and zone operations** — Facility/zone master data, sanitation and audit status.
+4. **Product and lot traceability** — Lot genealogy, upstream/downstream relationships and quantities.
+5. **HACCP control plan workspace** — Versioned plans, critical limits and inspection schedules.
+6. **Temperature and laboratory review** — Recorded readings, lab outcomes and exception visibility.
+7. **Nonconformance and CAPA** — Risk-ranked findings, root-cause plans and verified closure.
+8. **Recall impact investigation** — Affected-lot snapshots, approval and recall event history.
+9. **Sanitation verification** — Cleaning cycles, verification checks and failed-control follow-up.
+10. **Allergen changeover clearance** — Previous/target allergen comparison and evidence requirements.
+11. **Cold-chain excursion review** — Time-window excursion grouping, containment and disposition.
+12. **Lot release governance** — Evidence completeness, failed controls and authorized lot release.
+
+## Roadmap and production readiness
+The milestone sections above describe the delivered workflows. Future candidates include validated sensor/LIMS adapters, secure evidence storage, notification and recall communication integrations, stronger retention controls, observability, resilience testing and independent food-safety/regulatory review. These are not claimed as implemented.
