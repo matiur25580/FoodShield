@@ -35,3 +35,10 @@ Use a unique high-entropy JWT_SECRET, TLS, rate limiting, structured redacted lo
 - Failed sanitation creates a high-severity nonconformance; failed allergen changeover creates a critical nonconformance. These workflows do not silently release or change lot status.
 - Evidence references are restricted to opaque vault/s3/gs metadata references; no raw file upload or evidence-content verification is implemented.
 - Allergen comparison uses product master declarations, which may be incomplete or inaccurate. A required passing swab is recorded as an operator-entered result and is not laboratory-integrated or independently verified.
+
+
+## M9/M10 cold-chain and lot release governance
+- Excursion records are created only from organization-scoped existing temperature readings; selected windows are capped at 31 days and mixed units are rejected.
+- Excursion reviews are role-gated, tenant-scoped and audited. Dispositions are operator-entered and do not change lot status.
+- Release assessments are immutable evidence snapshots. Missing HACCP, temperature, laboratory, supplier approval or sanitation evidence blocks release; unresolved nonconformances, failed controls and open excursions block release.
+- Approval requires owner/admin/quality_manager, an eligible snapshot, and a quarantined/on-hold lot. A fresh failed temperature reading prevents approval. The workflow is operational decision support, not regulatory certification or laboratory validation.
