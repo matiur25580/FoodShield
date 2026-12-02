@@ -1,7 +1,8 @@
 export type SanitationResult="pass"|"fail";
 export function evaluateSanitation(input:{visualInspection:boolean;chemicalConcentration?:number;minimumConcentration?:number;maximumConcentration?:number;result:SanitationResult}){
  if(input.minimumConcentration!==undefined&&input.maximumConcentration!==undefined&&input.minimumConcentration>input.maximumConcentration)throw new Error("Minimum concentration cannot exceed maximum concentration");
- const concentrationRequired=input.minimumConcentration!==undefined||input.maximumConcentration!==undefined;\n const concentrationValid=concentrationRequired?input.chemicalConcentration!==undefined&&Number.isFinite(input.chemicalConcentration)&&(input.minimumConcentration===undefined||input.chemicalConcentration>=input.minimumConcentration)&&(input.maximumConcentration===undefined||input.chemicalConcentration<=input.maximumConcentration):input.chemicalConcentration===undefined||Number.isFinite(input.chemicalConcentration);
+ const concentrationRequired=input.minimumConcentration!==undefined||input.maximumConcentration!==undefined;
+ const concentrationValid=concentrationRequired?input.chemicalConcentration!==undefined&&Number.isFinite(input.chemicalConcentration)&&(input.minimumConcentration===undefined||input.chemicalConcentration>=input.minimumConcentration)&&(input.maximumConcentration===undefined||input.chemicalConcentration<=input.maximumConcentration):input.chemicalConcentration===undefined||Number.isFinite(input.chemicalConcentration);
  const passed=input.result==="pass"&&input.visualInspection&&concentrationValid;
  return {result:passed?"pass" as const:"fail" as const,visualInspection:input.visualInspection,concentrationValid,reason:!input.visualInspection?"Visual inspection failed":!concentrationValid?"Chemical concentration is outside the configured range":input.result==="fail"?"Operator recorded a failed sanitation verification":""};
 }
