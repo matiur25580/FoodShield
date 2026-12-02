@@ -27,3 +27,11 @@
 
 ## Production requirements still outstanding
 Use a unique high-entropy JWT_SECRET, TLS, rate limiting, structured redacted logs, request correlation, secret rotation, backup/restore validation, MFA, refresh-token rotation, password recovery, security tests and incident response before production. Multi-organization membership/invitations, food-safety domain workflows and external integrations are not part of M2.
+
+
+## M7/M8 sanitation and allergen controls
+- Sanitation and allergen changeover endpoints derive organization scope from the authenticated user record. Facility, product and lot references are checked against that organization.
+- Verification records are immutable at the Mongoose schema layer; cycle codes are unique within an organization. Every submission creates an organization-scoped append-only audit event.
+- Failed sanitation creates a high-severity nonconformance; failed allergen changeover creates a critical nonconformance. These workflows do not silently release or change lot status.
+- Evidence references are restricted to opaque vault/s3/gs metadata references; no raw file upload or evidence-content verification is implemented.
+- Allergen comparison uses product master declarations, which may be incomplete or inaccurate. A required passing swab is recorded as an operator-entered result and is not laboratory-integrated or independently verified.

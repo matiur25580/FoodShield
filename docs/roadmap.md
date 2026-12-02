@@ -13,3 +13,12 @@ Tenant-scoped product and lot traceability, genealogy, versioned HACCP plans, in
 Risk-ranked nonconformance workflows, verified corrective actions, controlled recall lifecycle, traceability impact snapshots and structured recall evidence packs.
 
 ## M5 — Supplier assurance intelligence (implementation in progress)\nWeighted supplier assessments, explainable risk bands, quality-leadership decisions and assessment history.\n\n## M6 — Internal audit and readiness (implementation in progress)\nFacility-bound audit scheduling, checklist execution, evidence-backed findings and controlled close-out.\n\nNo milestone should claim regulatory certification or replace qualified food-safety oversight.
+
+
+## M7 — Sanitation execution & verification (implemented)
+Facility/zone sanitation cycle records, visual inspection, optional chemical concentration limits, deterministic verification, failure-to-nonconformance linkage and audit history.
+
+## M8 — Allergen changeover verification (implemented)
+Lot-bound previous/target product allergen comparison, cleaning procedure and visual verification, conditional swab requirement when an allergen is removed, failed-changeover nonconformance and audit history.
+
+No milestone should claim validated sanitation efficacy, laboratory-confirmed allergen absence or regulatory clearance.

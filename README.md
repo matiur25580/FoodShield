@@ -52,3 +52,15 @@ Client: http://localhost:5174 · API: http://localhost:4100/api/v1 · Health: ht
 M1 sample metrics were illustrative, not live food safety evidence. M1 dashboard figures are illustrative. M3/M4 workflows are operational records and deterministic decision support, not live sensor feeds, laboratory integrations, regulatory certification or legal advice. Recall activation records internal lot status and does not send external notices or initiate regulator communications. FoodShield does not replace qualified food-safety oversight. No deployment is included. FoodShield does not replace qualified food-safety oversight.
 
 See `docs/m5-m6-supplier-assurance-audits.md`, `docs/architecture.md`, `docs/security.md`, `docs/m2-identity-registry.md`, `docs/m4-corrective-action-recall.md` and `docs/roadmap.md`.
+
+
+### M7 — Sanitation execution & verification
+- Tenant-scoped facility/zone sanitation verification records with unique cycle codes, cleaning method, timestamp, visual inspection, optional chemical concentration bounds and evidence-reference metadata.
+- Deterministic pass/fail evaluation; failed verifications automatically create high-severity nonconformance records.
+- Immutable verification records and append-only organization audit events. No cleaning schedules, chemical supplier integrations or sensor/device feeds are implied.
+
+### M8 — Allergen changeover verification
+- Lot-bound changeover records compare the previous product's allergen declaration with the target lot's product allergen declaration.
+- A passing visual inspection and documented cleaning procedure are required; a passing swab is additionally required when allergens present on the previous product are absent from the target product.
+- Failed changeovers create critical nonconformance records. Verification does not release, quarantine or otherwise change lot status.
+- Product allergen declarations and evidence references are operator-maintained metadata; no laboratory swab analysis, label OCR, cross-contact modelling or regulatory clearance is implemented.
