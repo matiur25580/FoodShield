@@ -22,3 +22,10 @@ Facility/zone sanitation cycle records, visual inspection, optional chemical con
 Lot-bound previous/target product allergen comparison, cleaning procedure and visual verification, conditional swab requirement when an allergen is removed, failed-changeover nonconformance and audit history.
 
 No milestone should claim validated sanitation efficacy, laboratory-confirmed allergen absence or regulatory clearance.
+
+
+## M9 — Cold-chain excursion investigation (implemented)
+Group recorded lot-linked out-of-range temperature readings into auditable excursion cases with bounded windows, investigation notes and quality disposition. No automatic product-safety determination or release.
+
+## M10 — Evidence-based lot release governance (implemented)
+Immutable release-readiness snapshots across supplier, HACCP, temperature, laboratory, nonconformance, sanitation, allergen and excursion evidence. Quality-leadership approval is required before an eligible lot can be released.
