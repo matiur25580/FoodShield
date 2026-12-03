@@ -78,6 +78,8 @@ See `docs/m5-m6-supplier-assurance-audits.md`, `docs/architecture.md`, `docs/sec
 - This deterministic operational gate is not a regulatory release certificate, laboratory validation or substitute for qualified food-safety sign-off.
 
 
+- **M11 — Supplier corrective action governance:** supplier finding-to-response workflow with accountable owners, secure evidence pointers, independent quality verification, rework and auditable closeout. Internal workflow only; no supplier messaging or certification claims.
+
 ---
 
 ## Product brief and intended users
