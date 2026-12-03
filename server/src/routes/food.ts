@@ -448,6 +448,7 @@ router.post("/release-assessments/:id/approve",permit("owner","admin","quality_m
 
 import {canTransitionSupplierAction,canVerifySupplierAction,hasSupplierResponseEvidence,type SupplierActionStatus} from "../supplier-corrective-action.js";
 import { classifySupplierActionDue, summarizeSupplierActionAging, type SupplierActionLifecycle } from "../supplier-action-aging.js";
+import { supplierEvidenceCategories, isSecureEvidenceReference, isIndependentEvidenceReviewer, isEvidenceCoverageComplete, nextEvidenceVersion } from "../supplier-capa-evidence.js";
 const SupplierCorrectiveAction=model("FoodShieldSupplierCorrectiveAction",new Schema({
  organizationId:{type:Schema.Types.ObjectId,required:true,immutable:true,index:true},
  requestCode:{type:String,required:true,uppercase:true,trim:true},
@@ -462,6 +463,8 @@ const SupplierCorrectiveAction=model("FoodShieldSupplierCorrectiveAction",new Sc
  ownerId:{type:Schema.Types.ObjectId,required:true},
  createdBy:{type:Schema.Types.ObjectId,required:true,immutable:true},
  status:{type:String,enum:["requested","acknowledged","response_submitted","rework_required","verified","closed"],default:"requested"},
+ requiredEvidenceCategories:{type:[{type:String,enum:supplierEvidenceCategories}],default:[]},
+ evidenceCycle:{type:Number,default:1,min:1},
  responseSummary:{type:String,default:"",trim:true,maxlength:3000},
  evidenceReferences:{type:[{type:String,trim:true,maxlength:500}],default:[]},
  responseSubmittedAt:{type:Date,default:null},
@@ -482,6 +485,33 @@ const SupplierCorrectiveActionEvent=model("FoodShieldSupplierCorrectiveActionEve
  occurredAt:{type:Date,required:true,immutable:true}
 },{versionKey:false,strict:true}).index({organizationId:1,actionId:1,sequence:1},{unique:true}).index({organizationId:1,occurredAt:-1}));
 const appendSupplierActionEvent=async(input:{organizationId:string;actionId:mongoose.Types.ObjectId;sequence:number;action:string;fromStatus:string|null;toStatus:string;actorId:string;notes:string})=>SupplierCorrectiveActionEvent.create({...input,occurredAt:new Date()});
+const SupplierActionEvidence=model("FoodShieldSupplierActionEvidence",new Schema({
+ organizationId:{type:Schema.Types.ObjectId,required:true,immutable:true,index:true},
+ actionId:{type:Schema.Types.ObjectId,required:true,immutable:true,index:true},
+ cycle:{type:Number,required:true,immutable:true,min:1},
+ category:{type:String,enum:supplierEvidenceCategories,required:true,immutable:true},
+ version:{type:Number,required:true,immutable:true,min:1},
+ evidenceReference:{type:String,required:true,trim:true,maxlength:500,immutable:true},
+ submittedBy:{type:Schema.Types.ObjectId,required:true,immutable:true},
+ submittedAt:{type:Date,required:true,immutable:true},
+ decision:{type:String,enum:["pending","accepted","rejected","more_info"],default:"pending"},
+ reviewerId:{type:Schema.Types.ObjectId,default:null},
+ reviewedAt:{type:Date,default:null},
+ rationale:{type:String,default:"",trim:true,maxlength:1000},
+ eventSequence:{type:Number,default:1,min:1}
+},{timestamps:true}).index({organizationId:1,actionId:1,cycle:1,category:1,version:1},{unique:true}).index({organizationId:1,actionId:1,cycle:1,category:1,version:-1}));
+const SupplierActionEvidenceEvent=model("FoodShieldSupplierActionEvidenceEvent",new Schema({
+ organizationId:{type:Schema.Types.ObjectId,required:true,immutable:true,index:true},
+ actionId:{type:Schema.Types.ObjectId,required:true,immutable:true,index:true},
+ evidenceId:{type:Schema.Types.ObjectId,required:true,immutable:true},
+ sequence:{type:Number,required:true,immutable:true},
+ action:{type:String,enum:["submitted","accepted","rejected","more_info"],required:true,immutable:true},
+ actorId:{type:Schema.Types.ObjectId,required:true,immutable:true},
+ rationale:{type:String,default:"",trim:true,maxlength:1000,immutable:true},
+ occurredAt:{type:Date,required:true,immutable:true}
+},{versionKey:false,strict:true}).index({organizationId:1,evidenceId:1,sequence:1},{unique:true}).index({organizationId:1,actionId:1,occurredAt:-1}));
+const appendSupplierEvidenceEvent=async(input:{organizationId:string;actionId:mongoose.Types.ObjectId;evidenceId:mongoose.Types.ObjectId;sequence:number;action:"submitted"|"accepted"|"rejected"|"more_info";actorId:string;rationale:string})=>SupplierActionEvidenceEvent.create({...input,occurredAt:new Date()});
+
 router.get("/supplier-corrective-actions",asyncRoute(async(req,res)=>{
  const parsed=z.object({status:z.enum(["requested","acknowledged","response_submitted","rework_required","verified","closed"]).optional(),supplierId:z.string().regex(/^[a-f\\d]{24}$/i).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
  if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Supplier corrective action filters are invalid");
@@ -490,7 +520,7 @@ router.get("/supplier-corrective-actions",asyncRoute(async(req,res)=>{
  res.json({data,pagination:{page:parsed.data.page,limit:parsed.data.limit,total,pages:Math.ceil(total/parsed.data.limit)}});
 }));
 router.post("/supplier-corrective-actions",permit("owner","admin","quality_manager"),asyncRoute(async(req,res)=>{
- const parsed=z.object({supplierId:z.string().regex(/^[a-f\\d]{24}$/i),assessmentId:z.string().regex(/^[a-f\\d]{24}$/i).optional(),nonconformanceId:z.string().regex(/^[a-f\\d]{24}$/i).optional(),title:z.string().trim().min(5).max(180),finding:z.string().trim().min(15).max(3000),requestedCorrection:z.string().trim().min(15).max(3000),ownerId:z.string().regex(/^[a-f\\d]{24}$/i),dueAt:z.coerce.date(),priority:z.enum(["low","normal","high","critical"]).default("high")}).refine(v=>v.assessmentId||v.nonconformanceId,{message:"Link a supplier assessment or nonconformance"}).safeParse(req.body);
+ const parsed=z.object({supplierId:z.string().regex(/^[a-f\\d]{24}$/i),assessmentId:z.string().regex(/^[a-f\\d]{24}$/i).optional(),nonconformanceId:z.string().regex(/^[a-f\\d]{24}$/i).optional(),title:z.string().trim().min(5).max(180),finding:z.string().trim().min(15).max(3000),requestedCorrection:z.string().trim().min(15).max(3000),ownerId:z.string().regex(/^[a-f\\d]{24}$/i),dueAt:z.coerce.date(),priority:z.enum(["low","normal","high","critical"]).default("high"),requiredEvidenceCategories:z.array(z.enum(supplierEvidenceCategories)).min(1).max(8)}).refine(v=>v.assessmentId||v.nonconformanceId,{message:"Link a supplier assessment or nonconformance"}).safeParse(req.body);
  if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Supplier corrective action details or linked finding are invalid");
  const org=req.session!.organizationId,data=parsed.data;
  if(data.dueAt<=new Date())return fail(res,400,"INVALID_DUE_DATE","Supplier response due date must be in the future");
@@ -508,6 +538,62 @@ router.post("/supplier-corrective-actions",permit("owner","admin","quality_manag
  await recordAudit(req,"supplier_corrective_action.requested","supplier_corrective_action",item._id,{requestCode,supplierId:supplier._id,assessmentId:assessment?._id??null,nonconformanceId:issue?._id??null,ownerId:owner._id});
  res.status(201).json({data:item});
 }));
+
+router.get("/supplier-corrective-actions/:id/evidence",asyncRoute(async(req,res)=>{
+ if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Supplier corrective action id is invalid");
+ const action=await SupplierCorrectiveAction.findOne({_id:req.params.id,organizationId:req.session!.organizationId}).select("_id requiredEvidenceCategories evidenceCycle");
+ if(!action)return fail(res,404,"SUPPLIER_CORRECTIVE_ACTION_NOT_FOUND","Supplier corrective action not found");
+ const rows=await SupplierActionEvidence.find({organizationId:req.session!.organizationId,actionId:action._id}).sort({cycle:-1,category:1,version:-1}).populate("submittedBy","name").populate("reviewerId","name").lean();
+ const latest=new Map<string,number>();
+ for(const row of rows){const key=String(row.cycle)+":"+row.category;latest.set(key,Math.max(latest.get(key)??0,row.version));}
+ const data=rows.map(row=>({...row,isCurrent:row.cycle===action.evidenceCycle&&row.version===latest.get(String(row.cycle)+":"+row.category)}));
+ const current=data.filter(row=>row.isCurrent).map(row=>({category:row.category,decision:row.decision}));
+ res.json({requiredCategories:action.requiredEvidenceCategories,cycle:action.evidenceCycle,complete:isEvidenceCoverageComplete(action.requiredEvidenceCategories,current),data});
+}));
+router.post("/supplier-corrective-actions/:id/evidence",permit("owner","admin","quality_manager","facility_manager"),asyncRoute(async(req,res)=>{
+ if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Supplier corrective action id is invalid");
+ const parsed=z.object({category:z.enum(supplierEvidenceCategories),evidenceReference:z.string().trim().min(8).max(500).refine(isSecureEvidenceReference)}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Evidence category or secure reference is invalid");
+ const action=await SupplierCorrectiveAction.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!action)return fail(res,404,"SUPPLIER_CORRECTIVE_ACTION_NOT_FOUND","Supplier corrective action not found");
+ const actor=req.session!.userId,lead=["owner","admin","quality_manager"].includes(req.session!.role);
+ if(action.ownerId.toString()!==actor&&!lead)return fail(res,403,"ASSIGNED_OWNER_REQUIRED","Only the assigned action owner or quality leadership may submit evidence");
+ if(!["acknowledged","rework_required"].includes(action.status))return fail(res,409,"ACTION_NOT_ACCEPTING_EVIDENCE","Evidence can only be submitted while the action is acknowledged or in rework");
+ if(!action.requiredEvidenceCategories.includes(parsed.data.category))return fail(res,400,"UNREQUESTED_EVIDENCE_CATEGORY","Evidence category is not required by the approved corrective-action plan");
+ const previous=await SupplierActionEvidence.find({organizationId:action.organizationId,actionId:action._id,cycle:action.evidenceCycle,category:parsed.data.category}).select("version").lean();
+ const version=nextEvidenceVersion(previous.map(row=>row.version));
+ const item=await SupplierActionEvidence.create({organizationId:action.organizationId,actionId:action._id,cycle:action.evidenceCycle,category:parsed.data.category,version,evidenceReference:parsed.data.evidenceReference,submittedBy:actor,submittedAt:new Date(),decision:"pending",eventSequence:1});
+ await appendSupplierEvidenceEvent({organizationId:action.organizationId.toString(),actionId:action._id,evidenceId:item._id,sequence:1,action:"submitted",actorId:actor,rationale:"Evidence metadata submitted"});
+ await recordAudit(req,"supplier_capa_evidence.submitted","supplier_capa_evidence",item._id,{actionId:action._id,category:item.category,cycle:item.cycle,version:item.version});
+ res.status(201).json({data:item});
+}));
+router.patch("/supplier-capa-evidence/:id/review",permit("owner","admin","quality_manager"),asyncRoute(async(req,res)=>{
+ if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Evidence identifier is invalid");
+ const parsed=z.object({decision:z.enum(["accepted","rejected","more_info"]),rationale:z.string().trim().min(10).max(1000)}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Evidence decision and rationale are required");
+ const evidence=await SupplierActionEvidence.findOne({_id:req.params.id,organizationId:req.session!.organizationId});
+ if(!evidence)return fail(res,404,"EVIDENCE_NOT_FOUND","Evidence submission not found");
+ if(evidence.decision!=="pending")return fail(res,409,"EVIDENCE_ALREADY_REVIEWED","Evidence decision is already recorded");
+ const action=await SupplierCorrectiveAction.findOne({_id:evidence.actionId,organizationId:req.session!.organizationId});
+ if(!action)return fail(res,404,"SUPPLIER_CORRECTIVE_ACTION_NOT_FOUND","Supplier corrective action not found");
+ const actor=req.session!.userId;
+ if(!isIndependentEvidenceReviewer({submitterId:evidence.submittedBy.toString(),requesterId:action.createdBy.toString(),ownerId:action.ownerId.toString(),reviewerId:actor}))return fail(res,403,"INDEPENDENT_REVIEW_REQUIRED","Reviewer must be independent of evidence submitter, request creator and assigned owner");
+ if(evidence.cycle!==action.evidenceCycle)return fail(res,409,"EVIDENCE_CYCLE_SUPERSEDED","Evidence belongs to an earlier rework cycle");
+ const latest=await SupplierActionEvidence.findOne({organizationId:action.organizationId,actionId:action._id,cycle:evidence.cycle,category:evidence.category}).sort({version:-1}).select("_id");
+ if(!latest||!latest._id.equals(evidence._id))return fail(res,409,"EVIDENCE_VERSION_SUPERSEDED","A newer evidence version must be reviewed instead");
+ const updated=await SupplierActionEvidence.findOneAndUpdate({_id:evidence._id,organizationId:action.organizationId,decision:"pending",eventSequence:evidence.eventSequence},{$set:{decision:parsed.data.decision,reviewerId:actor,reviewedAt:new Date(),rationale:parsed.data.rationale},$inc:{eventSequence:1}},{new:true,runValidators:true});
+ if(!updated)return fail(res,409,"CONCURRENT_UPDATE","Evidence changed; refresh and retry");
+ await appendSupplierEvidenceEvent({organizationId:action.organizationId.toString(),actionId:action._id,evidenceId:updated._id,sequence:updated.eventSequence,action:parsed.data.decision,actorId:actor,rationale:parsed.data.rationale});
+ await recordAudit(req,"supplier_capa_evidence.reviewed","supplier_capa_evidence",updated._id,{actionId:action._id,decision:updated.decision,cycle:updated.cycle,version:updated.version});
+ res.json({data:updated});
+}));
+router.get("/supplier-capa-evidence/:id/events",asyncRoute(async(req,res)=>{
+ if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Evidence identifier is invalid");
+ const item=await SupplierActionEvidence.findOne({_id:req.params.id,organizationId:req.session!.organizationId}).select("_id actionId");
+ if(!item)return fail(res,404,"EVIDENCE_NOT_FOUND","Evidence submission not found");
+ const data=await SupplierActionEvidenceEvent.find({organizationId:req.session!.organizationId,evidenceId:item._id}).sort({sequence:1}).populate("actorId","name").lean();
+ res.json({data});
+}));
 router.get("/supplier-corrective-actions/:id/events",asyncRoute(async(req,res)=>{
  if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Supplier corrective action id is invalid");
  const item=await SupplierCorrectiveAction.findOne({_id:req.params.id,organizationId:req.session!.organizationId}).select("_id");if(!item)return fail(res,404,"SUPPLIER_CORRECTIVE_ACTION_NOT_FOUND","Supplier corrective action not found");
@@ -522,12 +608,20 @@ router.patch("/supplier-corrective-actions/:id/status",permit("owner","admin","q
  if(!canTransitionSupplierAction(previous,next))return fail(res,409,"INVALID_ACTION_TRANSITION","Supplier corrective action transition is not permitted");
  if(next==="acknowledged"&&item.ownerId.toString()!==actor&&!["owner","admin","quality_manager"].includes(req.session!.role))return fail(res,403,"ASSIGNED_OWNER_REQUIRED","Only the assigned owner or quality leadership may acknowledge this request");
  if(next==="response_submitted"&&item.ownerId.toString()!==actor&&!["owner","admin","quality_manager"].includes(req.session!.role))return fail(res,403,"ASSIGNED_OWNER_REQUIRED","Only the assigned owner or quality leadership may record a supplier response");
- if(next==="response_submitted"&&!hasSupplierResponseEvidence({summary:parsed.data.responseSummary??item.responseSummary,evidenceReferences:parsed.data.evidenceReferences??item.evidenceReferences}))return fail(res,400,"RESPONSE_EVIDENCE_REQUIRED","A substantive response summary and approved evidence pointer are required");
+ if(next==="response_submitted"){
+  if(item.requiredEvidenceCategories?.length){
+   if((parsed.data.responseSummary??item.responseSummary).trim().length<20)return fail(res,400,"RESPONSE_SUMMARY_REQUIRED","A substantive supplier response summary is required");
+   const evidenceRows=await SupplierActionEvidence.find({organizationId:item.organizationId,actionId:item._id,cycle:item.evidenceCycle}).sort({category:1,version:-1}).select("category version decision").lean();
+   const latest=new Map<string,{category:string;decision:"pending"|"accepted"|"rejected"|"more_info"}>();
+   for(const row of evidenceRows)if(!latest.has(row.category))latest.set(row.category,{category:row.category,decision:row.decision as "pending"|"accepted"|"rejected"|"more_info"});
+   if(!isEvidenceCoverageComplete(item.requiredEvidenceCategories,Array.from(latest.values())))return fail(res,409,"EVIDENCE_VERIFICATION_INCOMPLETE","Every required evidence category must have a current independently accepted version");
+  }else if(!hasSupplierResponseEvidence({summary:parsed.data.responseSummary??item.responseSummary,evidenceReferences:parsed.data.evidenceReferences??item.evidenceReferences}))return fail(res,400,"RESPONSE_EVIDENCE_REQUIRED","A substantive response summary and approved evidence pointer are required");
+ }
  if(next==="verified"&&!canVerifySupplierAction({status:previous,createdBy:item.createdBy.toString(),ownerId:item.ownerId.toString(),actorId:actor}))return fail(res,403,"INDEPENDENT_REVIEW_REQUIRED","Requester and assigned owner cannot verify the supplier response");
  if(next==="verified"&&!parsed.data.notes)return fail(res,400,"VERIFICATION_NOTES_REQUIRED","Independent verification notes are required");
  if(next==="closed"&&!["owner","admin","quality_manager"].includes(req.session!.role))return fail(res,403,"QUALITY_LEADERSHIP_REQUIRED","Only quality leadership may close a verified request");
  const set:Record<string,unknown>={status:next};if(next==="response_submitted"){set.responseSummary=parsed.data.responseSummary;set.evidenceReferences=parsed.data.evidenceReferences;set.responseSubmittedAt=new Date();}if(next==="verified"){set.reviewedBy=new mongoose.Types.ObjectId(actor);set.reviewedAt=new Date();set.reviewNotes=parsed.data.notes;}if(next==="rework_required")set.reviewNotes=parsed.data.notes??"Further supplier action required";
- const updated=await SupplierCorrectiveAction.findOneAndUpdate({_id:item._id,organizationId:req.session!.organizationId,status:previous,eventSequence:item.eventSequence,...(["owner","admin","quality_manager"].includes(req.session!.role)?{}:{ownerId:item.ownerId})},{$set:set,$inc:{eventSequence:1}},{new:true,runValidators:true});
+ const updated=await SupplierCorrectiveAction.findOneAndUpdate({_id:item._id,organizationId:req.session!.organizationId,status:previous,eventSequence:item.eventSequence,...(["owner","admin","quality_manager"].includes(req.session!.role)?{}:{ownerId:item.ownerId})},{$set:set,$inc:{eventSequence:1,...(next==="rework_required"?{evidenceCycle:1}:{})}},{new:true,runValidators:true});
  if(!updated)return fail(res,409,"CONCURRENT_UPDATE","Supplier corrective action changed; refresh and retry");
  await appendSupplierActionEvent({organizationId:item.organizationId.toString(),actionId:item._id,sequence:updated.eventSequence,action:next,fromStatus:previous,toStatus:next,actorId:actor,notes:parsed.data.notes??parsed.data.responseSummary??"Status updated"});
  await recordAudit(req,"supplier_corrective_action.status_changed","supplier_corrective_action",item._id,{fromStatus:previous,toStatus:next,requestCode:item.requestCode});
