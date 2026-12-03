@@ -445,3 +445,90 @@ router.post("/release-assessments/:id/approve",permit("owner","admin","quality_m
  const fresh=await TemperatureReading.find({organizationId:req.session!.organizationId,lotId:lot._id}).sort({measuredAt:-1}).limit(100);if(fresh.some(x=>x.result==="non_compliant"))return fail(res,409,"NEW_TEMPERATURE_FAILURE","A new failed temperature reading requires a fresh assessment");
  assessment.approvedBy=req.session!.userId as unknown as mongoose.Types.ObjectId;assessment.approvedAt=new Date();await assessment.save();lot.status="released";await lot.save();await LotEvent.create({organizationId:req.session!.organizationId,lotId:lot._id,eventType:"released",facilityId:lot.facilityId,quantity:lot.quantity,notes:"Released after eligible quality assessment "+assessment._id,occurredAt:new Date(),actorId:req.session!.userId});await recordAudit(req,"lot.release_approved","lot",lot._id,{assessmentId:assessment._id});res.json({data:assessment,lot:{id:String(lot._id),lotCode:lot.lotCode,status:lot.status}});
 }));
+
+import {canTransitionSupplierAction,canVerifySupplierAction,hasSupplierResponseEvidence,type SupplierActionStatus} from "../supplier-corrective-action.js";
+const SupplierCorrectiveAction=model("FoodShieldSupplierCorrectiveAction",new Schema({
+ organizationId:{type:Schema.Types.ObjectId,required:true,immutable:true,index:true},
+ requestCode:{type:String,required:true,uppercase:true,trim:true},
+ supplierId:{type:Schema.Types.ObjectId,required:true,immutable:true},
+ assessmentId:{type:Schema.Types.ObjectId,default:null,immutable:true},
+ nonconformanceId:{type:Schema.Types.ObjectId,default:null,immutable:true},
+ title:{type:String,required:true,trim:true,maxlength:180},
+ finding:{type:String,required:true,trim:true,maxlength:3000},
+ requestedCorrection:{type:String,required:true,trim:true,maxlength:3000},
+ priority:{type:String,enum:["low","normal","high","critical"],default:"high"},
+ dueAt:{type:Date,required:true},
+ ownerId:{type:Schema.Types.ObjectId,required:true},
+ createdBy:{type:Schema.Types.ObjectId,required:true,immutable:true},
+ status:{type:String,enum:["requested","acknowledged","response_submitted","rework_required","verified","closed"],default:"requested"},
+ responseSummary:{type:String,default:"",trim:true,maxlength:3000},
+ evidenceReferences:{type:[{type:String,trim:true,maxlength:500}],default:[]},
+ responseSubmittedAt:{type:Date,default:null},
+ reviewedBy:{type:Schema.Types.ObjectId,default:null},
+ reviewedAt:{type:Date,default:null},
+ reviewNotes:{type:String,default:"",trim:true,maxlength:2000},
+ eventSequence:{type:Number,default:1,min:1}
+},{timestamps:true}).index({organizationId:1,requestCode:1},{unique:true}).index({organizationId:1,status:1,dueAt:1}).index({organizationId:1,supplierId:1,createdAt:-1}));
+const SupplierCorrectiveActionEvent=model("FoodShieldSupplierCorrectiveActionEvent",new Schema({
+ organizationId:{type:Schema.Types.ObjectId,required:true,immutable:true,index:true},
+ actionId:{type:Schema.Types.ObjectId,required:true,immutable:true},
+ sequence:{type:Number,required:true,immutable:true},
+ action:{type:String,enum:["requested","acknowledged","response_submitted","rework_required","verified","closed"],required:true,immutable:true},
+ fromStatus:{type:String,default:null,immutable:true},
+ toStatus:{type:String,required:true,immutable:true},
+ actorId:{type:Schema.Types.ObjectId,required:true,immutable:true},
+ notes:{type:String,default:"",trim:true,maxlength:2000,immutable:true},
+ occurredAt:{type:Date,required:true,immutable:true}
+},{versionKey:false,strict:true}).index({organizationId:1,actionId:1,sequence:1},{unique:true}).index({organizationId:1,occurredAt:-1}));
+const appendSupplierActionEvent=async(input:{organizationId:string;actionId:mongoose.Types.ObjectId;sequence:number;action:string;fromStatus:string|null;toStatus:string;actorId:string;notes:string})=>SupplierCorrectiveActionEvent.create({...input,occurredAt:new Date()});
+router.get("/supplier-corrective-actions",asyncRoute(async(req,res)=>{
+ const parsed=z.object({status:z.enum(["requested","acknowledged","response_submitted","rework_required","verified","closed"]).optional(),supplierId:z.string().regex(/^[a-f\\d]{24}$/i).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Supplier corrective action filters are invalid");
+ const filter:Record<string,unknown>={organizationId:req.session!.organizationId};if(parsed.data.status)filter.status=parsed.data.status;if(parsed.data.supplierId)filter.supplierId=parsed.data.supplierId;
+ const [data,total]=await Promise.all([SupplierCorrectiveAction.find(filter).sort({dueAt:1,createdAt:-1}).skip((parsed.data.page-1)*parsed.data.limit).limit(parsed.data.limit).populate("supplierId","code name status").populate("assessmentId","score riskBand status").populate("nonconformanceId","title severity status").populate("ownerId","name email").populate("createdBy","name").lean(),SupplierCorrectiveAction.countDocuments(filter)]);
+ res.json({data,pagination:{page:parsed.data.page,limit:parsed.data.limit,total,pages:Math.ceil(total/parsed.data.limit)}});
+}));
+router.post("/supplier-corrective-actions",permit("owner","admin","quality_manager"),asyncRoute(async(req,res)=>{
+ const parsed=z.object({supplierId:z.string().regex(/^[a-f\\d]{24}$/i),assessmentId:z.string().regex(/^[a-f\\d]{24}$/i).optional(),nonconformanceId:z.string().regex(/^[a-f\\d]{24}$/i).optional(),title:z.string().trim().min(5).max(180),finding:z.string().trim().min(15).max(3000),requestedCorrection:z.string().trim().min(15).max(3000),ownerId:z.string().regex(/^[a-f\\d]{24}$/i),dueAt:z.coerce.date(),priority:z.enum(["low","normal","high","critical"]).default("high")}).refine(v=>v.assessmentId||v.nonconformanceId,{message:"Link a supplier assessment or nonconformance"}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Supplier corrective action details or linked finding are invalid");
+ const org=req.session!.organizationId,data=parsed.data;
+ if(data.dueAt<=new Date())return fail(res,400,"INVALID_DUE_DATE","Supplier response due date must be in the future");
+ const [supplier,owner,assessment,issue]=await Promise.all([
+  Supplier.findOne({_id:data.supplierId,organizationId:org}),
+  User.findOne({_id:data.ownerId,organizationId:org,active:true}),
+  data.assessmentId?SupplierAssessment.findOne({_id:data.assessmentId,organizationId:org,supplierId:data.supplierId}):Promise.resolve(null),
+  data.nonconformanceId?Nonconformance.findOne({_id:data.nonconformanceId,organizationId:org}):Promise.resolve(null)
+ ]);
+ if(!supplier||!owner||(data.assessmentId&&!assessment)||(data.nonconformanceId&&!issue))return fail(res,400,"INVALID_REFERENCE_SCOPE","Supplier, assessment, nonconformance and owner must belong to this organization");
+ if(issue){if(!issue.lotId)return fail(res,400,"SUPPLIER_ATTRIBUTION_REQUIRED","Linked nonconformance must identify a supplier-linked lot");const lot=await Lot.findOne({_id:issue.lotId,organizationId:org,supplierId:supplier._id}).select("_id");if(!lot)return fail(res,400,"SUPPLIER_ATTRIBUTION_MISMATCH","Linked nonconformance lot must belong to the selected supplier");}
+ const requestCode="SCAR-"+randomBytes(5).toString("hex").toUpperCase();
+ const item=await SupplierCorrectiveAction.create({...data,requestCode,organizationId:org,createdBy:req.session!.userId,status:"requested",eventSequence:1});
+ await appendSupplierActionEvent({organizationId:org,actionId:item._id,sequence:1,action:"requested",fromStatus:null,toStatus:"requested",actorId:req.session!.userId,notes:"Supplier corrective action requested"});
+ await recordAudit(req,"supplier_corrective_action.requested","supplier_corrective_action",item._id,{requestCode,supplierId:supplier._id,assessmentId:assessment?._id??null,nonconformanceId:issue?._id??null,ownerId:owner._id});
+ res.status(201).json({data:item});
+}));
+router.get("/supplier-corrective-actions/:id/events",asyncRoute(async(req,res)=>{
+ if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Supplier corrective action id is invalid");
+ const item=await SupplierCorrectiveAction.findOne({_id:req.params.id,organizationId:req.session!.organizationId}).select("_id");if(!item)return fail(res,404,"SUPPLIER_CORRECTIVE_ACTION_NOT_FOUND","Supplier corrective action not found");
+ const events=await SupplierCorrectiveActionEvent.find({organizationId:req.session!.organizationId,actionId:item._id}).sort({sequence:1}).populate("actorId","name").lean();res.json({data:events});
+}));
+router.patch("/supplier-corrective-actions/:id/status",permit("owner","admin","quality_manager","facility_manager"),asyncRoute(async(req,res)=>{
+ if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Supplier corrective action id is invalid");
+ const parsed=z.object({status:z.enum(["acknowledged","response_submitted","verified","rework_required","closed"]),responseSummary:z.string().trim().max(3000).optional(),evidenceReferences:z.array(evidenceRef).max(10).optional(),notes:z.string().trim().min(5).max(2000).optional()}).safeParse(req.body);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Supplier corrective action update is invalid");
+ const item=await SupplierCorrectiveAction.findOne({_id:req.params.id,organizationId:req.session!.organizationId});if(!item)return fail(res,404,"SUPPLIER_CORRECTIVE_ACTION_NOT_FOUND","Supplier corrective action not found");
+ const actor=req.session!.userId,next=parsed.data.status as SupplierActionStatus,previous=item.status as SupplierActionStatus;
+ if(!canTransitionSupplierAction(previous,next))return fail(res,409,"INVALID_ACTION_TRANSITION","Supplier corrective action transition is not permitted");
+ if(next==="acknowledged"&&item.ownerId.toString()!==actor&&!["owner","admin","quality_manager"].includes(req.session!.role))return fail(res,403,"ASSIGNED_OWNER_REQUIRED","Only the assigned owner or quality leadership may acknowledge this request");
+ if(next==="response_submitted"&&item.ownerId.toString()!==actor&&!["owner","admin","quality_manager"].includes(req.session!.role))return fail(res,403,"ASSIGNED_OWNER_REQUIRED","Only the assigned owner or quality leadership may record a supplier response");
+ if(next==="response_submitted"&&!hasSupplierResponseEvidence({summary:parsed.data.responseSummary??item.responseSummary,evidenceReferences:parsed.data.evidenceReferences??item.evidenceReferences}))return fail(res,400,"RESPONSE_EVIDENCE_REQUIRED","A substantive response summary and approved evidence pointer are required");
+ if(next==="verified"&&!canVerifySupplierAction({status:previous,createdBy:item.createdBy.toString(),ownerId:item.ownerId.toString(),actorId:actor}))return fail(res,403,"INDEPENDENT_REVIEW_REQUIRED","Requester and assigned owner cannot verify the supplier response");
+ if(next==="verified"&&!parsed.data.notes)return fail(res,400,"VERIFICATION_NOTES_REQUIRED","Independent verification notes are required");
+ if(next==="closed"&&!["owner","admin","quality_manager"].includes(req.session!.role))return fail(res,403,"QUALITY_LEADERSHIP_REQUIRED","Only quality leadership may close a verified request");
+ const set:Record<string,unknown>={status:next};if(next==="response_submitted"){set.responseSummary=parsed.data.responseSummary;set.evidenceReferences=parsed.data.evidenceReferences;set.responseSubmittedAt=new Date();}if(next==="verified"){set.reviewedBy=new mongoose.Types.ObjectId(actor);set.reviewedAt=new Date();set.reviewNotes=parsed.data.notes;}if(next==="rework_required")set.reviewNotes=parsed.data.notes??"Further supplier action required";
+ const updated=await SupplierCorrectiveAction.findOneAndUpdate({_id:item._id,organizationId:req.session!.organizationId,status:previous,eventSequence:item.eventSequence,...(["owner","admin","quality_manager"].includes(req.session!.role)?{}:{ownerId:item.ownerId})},{$set:set,$inc:{eventSequence:1}},{new:true,runValidators:true});
+ if(!updated)return fail(res,409,"CONCURRENT_UPDATE","Supplier corrective action changed; refresh and retry");
+ await appendSupplierActionEvent({organizationId:item.organizationId.toString(),actionId:item._id,sequence:updated.eventSequence,action:next,fromStatus:previous,toStatus:next,actorId:actor,notes:parsed.data.notes??parsed.data.responseSummary??"Status updated"});
+ await recordAudit(req,"supplier_corrective_action.status_changed","supplier_corrective_action",item._id,{fromStatus:previous,toStatus:next,requestCode:item.requestCode});
+ res.json({data:updated});
+}));
