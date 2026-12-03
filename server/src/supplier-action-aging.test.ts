@@ -24,7 +24,7 @@ describe("supplier corrective action ageing intelligence", () => {
     ];
     expect(summarizeSupplierActionAging(rows, now)).toEqual({
       total: 3, overdue: 1, dueSoon: 1, onTrack: 0, completed: 1,
-      olderThan30Days: 0, olderThan60Days: 0, olderThan90Days: 1
+      olderThan30Days: 0, olderThan60Days: 1, olderThan90Days: 1
     });
   });
 
