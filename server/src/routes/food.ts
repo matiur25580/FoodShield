@@ -447,6 +447,7 @@ router.post("/release-assessments/:id/approve",permit("owner","admin","quality_m
 }));
 
 import {canTransitionSupplierAction,canVerifySupplierAction,hasSupplierResponseEvidence,type SupplierActionStatus} from "../supplier-corrective-action.js";
+import { classifySupplierActionDue, summarizeSupplierActionAging, type SupplierActionLifecycle } from "../supplier-action-aging.js";
 const SupplierCorrectiveAction=model("FoodShieldSupplierCorrectiveAction",new Schema({
  organizationId:{type:Schema.Types.ObjectId,required:true,immutable:true,index:true},
  requestCode:{type:String,required:true,uppercase:true,trim:true},
@@ -531,4 +532,31 @@ router.patch("/supplier-corrective-actions/:id/status",permit("owner","admin","q
  await appendSupplierActionEvent({organizationId:item.organizationId.toString(),actionId:item._id,sequence:updated.eventSequence,action:next,fromStatus:previous,toStatus:next,actorId:actor,notes:parsed.data.notes??parsed.data.responseSummary??"Status updated"});
  await recordAudit(req,"supplier_corrective_action.status_changed","supplier_corrective_action",item._id,{fromStatus:previous,toStatus:next,requestCode:item.requestCode});
  res.json({data:updated});
+}));
+
+router.get("/supplier-corrective-actions/aging",asyncRoute(async(req,res)=>{
+ const parsed=z.object({
+  status:z.enum(["requested","acknowledged","response_submitted","rework_required","verified","closed"]).optional(),
+  priority:z.enum(["low","normal","high","critical"]).optional(),
+  supplierId:z.string().regex(/^[a-f\\d]{24}$/i).optional()
+ }).strict().safeParse(req.query);
+ if(!parsed.success)return fail(res,400,"VALIDATION_ERROR","Supplier action status, priority or supplier filter is invalid");
+ const filter:Record<string,unknown>={organizationId:req.session!.organizationId};
+ if(parsed.data.status)filter.status=parsed.data.status;
+ if(parsed.data.priority)filter.priority=parsed.data.priority;
+ if(parsed.data.supplierId)filter.supplierId=parsed.data.supplierId;
+ const items=await SupplierCorrectiveAction.find(filter).select("requestCode supplierId title priority status dueAt createdAt").sort({dueAt:1,createdAt:1,_id:1}).limit(1001).populate("supplierId","code name").lean();
+ if(items.length>1000)return fail(res,422,"REPORT_TOO_LARGE","More than 1,000 supplier actions match; narrow the filters");
+ const now=new Date();
+ const rows=items.map((item:any)=>{
+  const due=classifySupplierActionDue({status:item.status as SupplierActionLifecycle,dueAt:item.dueAt,createdAt:item.createdAt},now);
+  const supplier=item.supplierId as {code?:string;name?:string}|null;
+  return {requestCode:item.requestCode,title:item.title,supplier:supplier?{code:supplier.code,name:supplier.name}:null,priority:item.priority,status:item.status,dueAt:item.dueAt,createdAt:item.createdAt,...due};
+ });
+ res.json({
+  summary:summarizeSupplierActionAging(items.map((item:any)=>({status:item.status as SupplierActionLifecycle,dueAt:item.dueAt,createdAt:item.createdAt})),now),
+  asOf:now.toISOString(),
+  data:rows,
+  definitions:{overdue:"Open request dueAt is at or before asOf",dueSoon:"Open request due within 72 hours",ageing:"Elapsed whole days since createdAt; 30/60/90-day buckets count open requests only"}
+ });
 }));
