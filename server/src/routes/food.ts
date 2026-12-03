@@ -562,7 +562,9 @@ router.post("/supplier-corrective-actions/:id/evidence",permit("owner","admin","
  if(!action.requiredEvidenceCategories.includes(parsed.data.category))return fail(res,400,"UNREQUESTED_EVIDENCE_CATEGORY","Evidence category is not required by the approved corrective-action plan");
  const previous=await SupplierActionEvidence.find({organizationId:action.organizationId,actionId:action._id,cycle:action.evidenceCycle,category:parsed.data.category}).select("version").lean();
  const version=nextEvidenceVersion(previous.map(row=>row.version));
- const item=await SupplierActionEvidence.create({organizationId:action.organizationId,actionId:action._id,cycle:action.evidenceCycle,category:parsed.data.category,version,evidenceReference:parsed.data.evidenceReference,submittedBy:actor,submittedAt:new Date(),decision:"pending",eventSequence:1});
+ let item;
+ try{item=await SupplierActionEvidence.create({organizationId:action.organizationId,actionId:action._id,cycle:action.evidenceCycle,category:parsed.data.category,version,evidenceReference:parsed.data.evidenceReference,submittedBy:actor,submittedAt:new Date(),decision:"pending",eventSequence:1});}
+ catch(error){if(duplicate(error))return fail(res,409,"EVIDENCE_VERSION_CONFLICT","Another evidence version was submitted concurrently; refresh and retry");throw error;}
  await appendSupplierEvidenceEvent({organizationId:action.organizationId.toString(),actionId:action._id,evidenceId:item._id,sequence:1,action:"submitted",actorId:actor,rationale:"Evidence metadata submitted"});
  await recordAudit(req,"supplier_capa_evidence.submitted","supplier_capa_evidence",item._id,{actionId:action._id,category:item.category,cycle:item.cycle,version:item.version});
  res.status(201).json({data:item});
