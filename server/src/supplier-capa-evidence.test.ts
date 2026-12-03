@@ -17,7 +17,7 @@ describe("supplier CAPA evidence verification policy",()=>{
  it("requires the current version of every required category to be accepted",()=>{
   const required=["root_cause_analysis","implementation_record","effectiveness_check"];
   expect(isEvidenceCoverageComplete(required,required.map(category=>({category,decision:"accepted" as const})))).toBe(true);
-  expect(isEvidenceCoverageComplete(required,[{category:required[0],decision:"accepted"},{category:required[1],decision:"accepted"},{category:required[2],decision:"more_info"}])).toBe(false);
+  expect(isEvidenceCoverageComplete(required,[{category:required[0]!,decision:"accepted"},{category:required[1]!,decision:"accepted"},{category:required[2]!,decision:"more_info"}])).toBe(false);
   expect(isEvidenceCoverageComplete([],[])).toBe(false);
  });
  it("increments versions without overwriting history",()=>expect(nextEvidenceVersion([1,2,4])).toBe(5));
