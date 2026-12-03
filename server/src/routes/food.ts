@@ -543,7 +543,7 @@ router.get("/supplier-corrective-actions/:id/evidence",asyncRoute(async(req,res)
  if(!mongoose.isValidObjectId(req.params.id))return fail(res,400,"INVALID_ID","Supplier corrective action id is invalid");
  const action=await SupplierCorrectiveAction.findOne({_id:req.params.id,organizationId:req.session!.organizationId}).select("_id requiredEvidenceCategories evidenceCycle");
  if(!action)return fail(res,404,"SUPPLIER_CORRECTIVE_ACTION_NOT_FOUND","Supplier corrective action not found");
- const rows=await SupplierActionEvidence.find({organizationId:req.session!.organizationId,actionId:action._id}).sort({cycle:-1,category:1,version:-1}).populate("submittedBy","name").populate("reviewerId","name").lean();
+ const rows:any[]=await SupplierActionEvidence.find({organizationId:req.session!.organizationId,actionId:action._id}).sort({cycle:-1,category:1,version:-1}).populate("submittedBy","name").populate("reviewerId","name").lean();
  const latest=new Map<string,number>();
  for(const row of rows){const key=String(row.cycle)+":"+row.category;latest.set(key,Math.max(latest.get(key)??0,row.version));}
  const data=rows.map(row=>({...row,isCurrent:row.cycle===action.evidenceCycle&&row.version===latest.get(String(row.cycle)+":"+row.category)}));
