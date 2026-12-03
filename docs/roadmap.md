@@ -33,3 +33,7 @@ Immutable release-readiness snapshots across supplier, HACCP, temperature, labor
 
 ## M11 — Supplier corrective action request governance (implemented)
 Tenant-scoped supplier corrective action requests linked to supplier assurance findings and supplier-attributed nonconformances; accountable internal owner; due dates and priority; controlled acknowledgement, response/evidence intake, independent verification, rework and closeout; append-only event history and audit trail. Supplier communications and regulatory certification remain out of scope.
+
+
+## M13 — Supplier corrective action evidence verification (implementation in progress)
+Versioned, category-based evidence metadata linked to each supplier corrective action and rework cycle; independent quality review with rationale; superseded-version history; response-submission gate requiring all current required categories to be accepted; append-only evidence events and audit trail. Evidence bytes, supplier communications, regulatory certification and automatic lot release remain out of scope.
