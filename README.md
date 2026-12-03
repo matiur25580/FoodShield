@@ -76,3 +76,6 @@ See `docs/m5-m6-supplier-assurance-audits.md`, `docs/architecture.md`, `docs/sec
 - Any missing required evidence or failed control blocks eligibility; only owner/admin/quality manager may approve an eligible snapshot.
 - Approval changes only the scoped lot from quarantined/on-hold to released and appends a lot event and audit event. A fresh temperature failure blocks approval.
 - This deterministic operational gate is not a regulatory release certificate, laboratory validation or substitute for qualified food-safety sign-off.
+
+
+- **M11 — Supplier corrective action governance:** supplier finding-to-response workflow with accountable owners, secure evidence pointers, independent quality verification, rework and auditable closeout. Internal workflow only; no supplier messaging or certification claims.

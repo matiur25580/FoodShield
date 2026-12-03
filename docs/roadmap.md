@@ -29,3 +29,7 @@ Group recorded lot-linked out-of-range temperature readings into auditable excur
 
 ## M10 — Evidence-based lot release governance (implemented)
 Immutable release-readiness snapshots across supplier, HACCP, temperature, laboratory, nonconformance, sanitation, allergen and excursion evidence. Quality-leadership approval is required before an eligible lot can be released.
+
+
+## M11 — Supplier corrective action request governance (implemented)
+Tenant-scoped supplier corrective action requests linked to supplier assurance findings and supplier-attributed nonconformances; accountable internal owner; due dates and priority; controlled acknowledgement, response/evidence intake, independent verification, rework and closeout; append-only event history and audit trail. Supplier communications and regulatory certification remain out of scope.
