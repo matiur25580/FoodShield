@@ -42,3 +42,12 @@ Use a unique high-entropy JWT_SECRET, TLS, rate limiting, structured redacted lo
 - Excursion reviews are role-gated, tenant-scoped and audited. Dispositions are operator-entered and do not change lot status.
 - Release assessments are immutable evidence snapshots. Missing HACCP, temperature, laboratory, supplier approval or sanitation evidence blocks release; unresolved nonconformances, failed controls and open excursions block release.
 - Approval requires owner/admin/quality_manager, an eligible snapshot, and a quarantined/on-hold lot. A fresh failed temperature reading prevents approval. The workflow is operational decision support, not regulatory certification or laboratory validation.
+
+
+## M13 supplier CAPA evidence verification
+- Corrective-action plans record required evidence categories; evidence submissions are tenant-scoped metadata linked to the action and active rework cycle.
+- Evidence references accept only opaque vault/s3/gs identifiers and reject public URLs and path traversal. No file bytes are uploaded or served.
+- Each category is versioned per action and rework cycle; earlier versions remain in history and cannot satisfy current-cycle evidence requirements after supersession.
+- Only the assigned owner or quality leadership may submit evidence. Review requires owner/admin/quality_manager and a reviewer distinct from submitter, original requester and assigned owner.
+- Review decisions require rationale, use conditional updates, and append immutable evidence events plus audit records. Supplier response submission is blocked until the latest version of every required category is accepted.
+- Evidence acceptance is a recorded human workflow decision, not laboratory validation, regulatory certification or proof of food-safety efficacy.
